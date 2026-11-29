@@ -53,6 +53,13 @@ internal static partial class UiTree
                             && (n.Text.Length > 0 || n.Desc.Length > 0 || n.Clickable || n.Editable || n.Scrollable))
                 .ToList();
 
+    /// <summary>
+    /// Whether a dump shows the display whose top app is <paramref name="topPackage"/>: uiautomator dumps the window
+    /// with input focus, which can be on the other display. Null when it cannot be told.
+    /// </summary>
+    public static bool? DumpIsOf(IReadOnlyList<UiNode> nodes, string? topPackage)
+        => topPackage == null || nodes.Count == 0 ? null : nodes.Any(n => n.Package == topPackage);
+
     /// <summary>Last segment of "com.app:id/send_button" → "send_button".</summary>
     public static string ShortId(string resourceId)
     {

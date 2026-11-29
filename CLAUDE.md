@@ -15,6 +15,7 @@ Terms follow `CONTEXT.md`. A `CONTEXT.md` in a parent folder, if any, does not a
   - Default experience needs no phone app: the phone screen size comes from a default or a model choice, and a hotkey returns to the laptop as a fallback. The phone companion app is optional; when installed it reports screen size and rotation to the dongle over BLE for exact edge crossing.
   - The USB/adb link stays and is used when no dongle is present.
 - Product name (decided 2026-11-27): **Twinput** (twin + input; Korean "트윈풋"), formerly PhoneEdge. The Velopack package id is `Twinput`; Twinput imports an old PhoneEdge install's settings on first run. The companion app keeps its Android application id `io.github.ssicci.phoneedge.companion` so installed copies keep updating and keep their permission.
+- AI phone agent (`src/Twinput.Mcp`, decided 2026-11-29): Twinput does not keep its own block list of finance or authentication apps. Protecting those apps is the apps' own job (screen-capture blocking, debugging detection); the server only carries the general instruction to confirm irreversible actions with the user.
 - Language: C# / .NET 8. The app targets `net8.0-windows10.0.19041.0`.
 
 ## Folders and ownership

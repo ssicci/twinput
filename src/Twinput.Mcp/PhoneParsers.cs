@@ -131,6 +131,62 @@ internal static partial class PhoneParsers
         return i == 0 ? data : data[i..];
     }
 
+    /// <summary>
+    /// `dumpsys activity activities` → the top resumed activity of each display: display id → (package, task id).
+    /// </summary>
+    public static Dictionary<int, (string Package, int TaskId)> ParseTopActivities(string dumpsysActivities)
+    {
+        var result = new Dictionary<int, (string, int)>();
+        int display = -1;
+        foreach (var line in dumpsysActivities.Split('\n'))
+        {
+            var d = Regex.Match(line, @"^\s*Display #(\d+)");
+            if (d.Success) { display = int.Parse(d.Groups[1].Value, CultureInfo.InvariantCulture); continue; }
+            var t = Regex.Match(line, @"topResumedActivity=ActivityRecord\{\S+ u\d+ ([A-Za-z0-9_.]+)/\S* t(\d+)");
+            if (t.Success && display >= 0 && !result.ContainsKey(display))
+                result[display] = (t.Groups[1].Value, int.Parse(t.Groups[2].Value, CultureInfo.InvariantCulture));
+        }
+        return result;
+    }
+
+    /// <summary>`dumpsys window` → the display that currently has input focus (mTopFocusedDisplayId).</summary>
+    public static int? ParseTopFocusedDisplay(string dumpsysWindow)
+    {
+        var m = Regex.Match(dumpsysWindow, @"mTopFocusedDisplayId=(-?\d+)");
+        return m.Success ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : null;
+    }
+
+    /// <summary>`cmd package resolve-activity --brief …` → "package/.Activity" (the last line with a slash), or null.</summary>
+    public static string? ParseResolvedActivity(string output)
+        => output.Split('\n').Select(l => l.Trim()).LastOrDefault(l => Regex.IsMatch(l, @"^[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+$"));
+
+    /// <summary>scrcpy-server log line "New display: 1080x2160/420 (id=6)" → 6.</summary>
+    public static int? ParseNewDisplayId(string line)
+    {
+        var m = Regex.Match(line, @"New display: \d+x\d+/\d+ \(id=(\d+)\)");
+        return m.Success ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : null;
+    }
+
+    /// <summary>`dumpsys SurfaceFlinger --display-id` → ids of virtual displays named "scrcpy" (for `screencap -d`).</summary>
+    public static List<string> ParseScrcpyVirtualDisplays(string output)
+        => Regex.Matches(output, @"Display (\d+) \(Virtual display\): displayName=""scrcpy""").Select(m => m.Groups[1].Value).ToList();
+
+    /// <summary>`dumpsys input` → logical size of the active screen behind display 0 (used to size the AI display).</summary>
+    public static (int W, int H)? ParseMainSize(string dumpsysInput)
+    {
+        foreach (Match m in Regex.Matches(dumpsysInput, @"Viewport INTERNAL: displayId=0,.*?logicalFrame=\[0, 0, (\d+), (\d+)\].*?isActive=\[?(1|true)"))
+            return (int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture));
+        return null;
+    }
+
+    /// <summary>
+    /// Size of the AI's virtual display: phone-like portrait (at most 1080x2160) and never larger than the main screen,
+    /// because uiautomator clips element bounds to the main screen's size (measured: elements below the main screen's
+    /// height came back as [0,0][0,0]). Even numbers, as encoders prefer.
+    /// </summary>
+    public static (int W, int H) VirtualDisplaySize(int mainW, int mainH, int maxW = 1080, int maxH = 2160)
+        => (Math.Min(maxW, mainW) & ~1, Math.Min(maxH, mainH) & ~1);
+
     [GeneratedRegex(@"Viewport INTERNAL: displayId=(\d+), uniqueId='?local:(\d+)'?.*?isActive=\[?(?:(1)|0|true|false)")]
     private static partial Regex ViewportRegex();
 

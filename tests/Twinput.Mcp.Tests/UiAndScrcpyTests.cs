@@ -84,48 +84,6 @@ public class ScalingTests
         => Assert.Throws<ArgumentException>(() => Scaling.ScrollSwipe("sideways", 0.5, 1000, 2000));
 }
 
-public class SafetyTests
-{
-    [Theory]
-    [InlineData("com.kbstar.kbbank", "com.kbstar.kbbank")]
-    [InlineData("VIVA.REPUBLICA.TOSS", "viva.republica.toss")]
-    [InlineData("com.kakao.talk", null)]
-    [InlineData(null, null)]
-    public void Default_blocklist(string? package, string? rule)
-        => Assert.Equal(rule, Blocklist.Match(McpConfig.Defaults(), package));
-
-    [Fact]
-    public void Prefix_rule()
-    {
-        var c = new McpConfig { BlockedPackagePrefixes = ["com.example.bank"] };
-        Assert.Equal("com.example.bank*", Blocklist.Match(c, "com.example.bank.mobile"));
-        Assert.Null(Blocklist.Match(c, "com.example.chat"));
-    }
-
-    [Fact]
-    public void Config_json_with_comments_and_unknown_keys()
-    {
-        var c = McpConfig.Parse("""
-            {
-              // comment
-              "_comment": "ignored",
-              "blockedPackages": ["a.b"],
-              "screenshotMaxSide": 800,
-            }
-            """);
-        Assert.Equal(["a.b"], c.BlockedPackages);
-        Assert.Equal(800, c.ScreenshotMaxSide);
-        Assert.True(c.RestoreClipboard);
-    }
-
-    [Fact]
-    public void Shipped_config_matches_built_in_defaults()
-    {
-        string file = Path.Combine(AppContext.BaseDirectory, "twinput-mcp.json"); // copied by the server project
-        Assert.Equal(Blocklist.DefaultPackages, McpConfig.Parse(File.ReadAllText(file)).BlockedPackages);
-    }
-}
-
 public class ScrcpyMessageTests
 {
     [Fact]

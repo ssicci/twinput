@@ -9,15 +9,23 @@ namespace Twinput.Mcp;
 public sealed class PhoneTools
 {
     internal const string Confirm =
-        " Before anything hard to undo (sending a message, deleting, paying, purchasing, changing settings, calling), " +
+        " Before anything hard to undo (sending a message, deleting, paying, purchasing, changing a setting, calling), " +
         "tell the user exactly what you are about to do and wait for their confirmation.";
 
+    private const string DisplayParam =
+        "Where to act: \"virtual\" (the AI's own hidden screen, default; the user keeps using the phone undisturbed) or " +
+        "\"main\" (the screen the user sees). Omit to keep the display used last.";
+
+    private const string ImageParam = "Also return a screenshot of the result (default false; the element list is returned anyway).";
+
     public const string Instructions =
-        "These tools operate the user's real Android phone over USB. Work in small steps: call phone_screen, act, " +
-        "then call phone_screen again to confirm the result before the next step. Coordinates are screenshot pixels; " +
-        "prefer element numbers from the latest phone_screen. Banking, brokerage, card and payment apps are blocked: " +
-        "if a step needs one, ask the user to do it." + Confirm +
-        " Report what you did and what the screen showed at the end.";
+        "These tools operate the user's real Android phone over USB. By default they work on a hidden virtual display " +
+        "that only you use, so the user can keep using the phone; use display \"main\" only when the task needs the " +
+        "user's own screen. Every action returns the updated element list; read it first and ask for an image " +
+        "(include_image or phone_screen) only when the list is not enough, e.g. no elements or a picture matters. " +
+        "Prefer element numbers over coordinates; coordinates are screenshot pixels. Use phone_open_settings for " +
+        "settings screens and phone_open_app to start apps. When the result should be seen by the user, call " +
+        "phone_show_to_user." + Confirm + " At the end, report what you did and what the screen showed.";
 
     private readonly PhoneSession _phone;
 
@@ -44,77 +52,114 @@ public sealed class PhoneTools
     }
 
     [McpServerTool(Name = "phone_screen", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Screenshot of the phone (JPEG, longer side about 1000 px) plus a numbered list of on-screen elements " +
-                 "(text, description, id, clickable/editable flags, center point), the foreground app package, screen size and rotation. " +
-                 "Call it before acting and after every action to check the result. All coordinates are screenshot pixels.")]
+    [Description("Look at a display: numbered element list (text, description, id, flags, center point), foreground app " +
+                 "and screen size, plus a screenshot (JPEG, longer side about 1000 px) unless image is false. " +
+                 "Actions already return the element list, so call this mainly for an image or to switch display.")]
     public Task<CallToolResult> PhoneScreen(
-        [Description("Include the screenshot image (default true). Set false to save tokens when the element list is enough.")] bool image = true,
+        [Description(DisplayParam)] string? display = null,
+        [Description("Include the screenshot (default true). False gives the element list only.")] bool image = true,
         [Description("Include the element list (default true).")] bool elements = true,
         CancellationToken ct = default)
-        => Run(() => _phone.ScreenAsync(image, elements, ct));
+        => Run(() => _phone.ScreenAsync(display, image, elements, ct));
 
     [McpServerTool(Name = "phone_tap", Destructive = true, OpenWorld = true)]
-    [Description("Tap an element by its number from the latest phone_screen, or a point in screenshot pixels." + Confirm)]
+    [Description("Tap an element by number from the latest element list, or a point in screenshot pixels. Returns the new element list." + Confirm)]
     public Task<CallToolResult> PhoneTap(
-        [Description("Element number [n] from the latest phone_screen.")] int? index = null,
+        [Description("Element number [n].")] int? index = null,
         [Description("X in screenshot pixels (with y, instead of index).")] double? x = null,
         [Description("Y in screenshot pixels.")] double? y = null,
+        [Description(DisplayParam)] string? display = null,
+        [Description(ImageParam)] bool include_image = false,
         CancellationToken ct = default)
-        => Run(() => _phone.TapAsync(index, x, y, ct));
+        => Run(() => _phone.TapAsync(index, x, y, display, include_image, ct));
 
     [McpServerTool(Name = "phone_long_press", Destructive = true, OpenWorld = true)]
-    [Description("Long-press an element number or a point (screenshot pixels), e.g. to open a context menu." + Confirm)]
+    [Description("Long-press an element or point, e.g. to open a context menu. Returns the new element list." + Confirm)]
     public Task<CallToolResult> PhoneLongPress(
-        [Description("Element number [n] from the latest phone_screen.")] int? index = null,
+        [Description("Element number [n].")] int? index = null,
         [Description("X in screenshot pixels.")] double? x = null,
         [Description("Y in screenshot pixels.")] double? y = null,
         [Description("Press duration in milliseconds (default 800).")] int durationMs = 800,
+        [Description(DisplayParam)] string? display = null,
+        [Description(ImageParam)] bool include_image = false,
         CancellationToken ct = default)
-        => Run(() => _phone.LongPressAsync(index, x, y, durationMs, ct));
+        => Run(() => _phone.LongPressAsync(index, x, y, durationMs, display, include_image, ct));
 
     [McpServerTool(Name = "phone_swipe", Destructive = true, OpenWorld = true)]
-    [Description("Swipe from one point to another (screenshot pixels).")]
+    [Description("Swipe from one point to another (screenshot pixels). Returns the new element list.")]
     public Task<CallToolResult> PhoneSwipe(
         [Description("Start X.")] double x1, [Description("Start Y.")] double y1,
         [Description("End X.")] double x2, [Description("End Y.")] double y2,
         [Description("Duration in milliseconds (default 300).")] int durationMs = 300,
+        [Description(DisplayParam)] string? display = null,
+        [Description(ImageParam)] bool include_image = false,
         CancellationToken ct = default)
-        => Run(() => _phone.SwipeAsync(x1, y1, x2, y2, durationMs, ct));
+        => Run(() => _phone.SwipeAsync(x1, y1, x2, y2, durationMs, display, include_image, ct));
 
     [McpServerTool(Name = "phone_scroll", Destructive = false, OpenWorld = true)]
-    [Description("Scroll the content: 'down' shows what is further down (the finger moves up), 'up', 'left', 'right'.")]
+    [Description("Scroll the content: 'down' shows what is further down, also 'up', 'left', 'right'. Returns the new element list.")]
     public Task<CallToolResult> PhoneScroll(
         [Description("up, down, left or right.")] string direction,
         [Description("How far, as a share of the screen (0.1-0.9, default 0.5).")] double amount = 0.5,
         [Description("Optional element number of the scrollable area to scroll inside.")] int? index = null,
+        [Description(DisplayParam)] string? display = null,
+        [Description(ImageParam)] bool include_image = false,
         CancellationToken ct = default)
-        => Run(() => _phone.ScrollAsync(direction, amount, index, ct));
+        => Run(() => _phone.ScrollAsync(direction, amount, index, display, include_image, ct));
 
     [McpServerTool(Name = "phone_type", Destructive = true, OpenWorld = true)]
-    [Description("Type text into the focused field (Korean, emoji and any Unicode work; pasted through the phone clipboard, " +
-                 "which is restored afterwards). Optionally tap an element first, and optionally press Enter. " +
-                 "In chat apps Enter may send the message:" + Confirm)]
+    [Description("Type text into the focused field. Korean, emoji and any Unicode work. ASCII is typed as key events; other " +
+                 "text is pasted through the phone clipboard, which is restored afterwards (the phone may briefly show a " +
+                 "'copied' message). Optionally tap an element first and press Enter after; in chat apps Enter may send the message." + Confirm)]
     public Task<CallToolResult> PhoneType(
         [Description("The text to type.")] string text,
         [Description("Press Enter after typing (default false).")] bool submit = false,
         [Description("Optional element number to tap (focus) before typing.")] int? index = null,
+        [Description(DisplayParam)] string? display = null,
+        [Description(ImageParam)] bool include_image = false,
         CancellationToken ct = default)
-        => Run(() => _phone.TypeAsync(text, submit, index, ct));
+        => Run(() => _phone.TypeAsync(text, submit, index, display, include_image, ct));
 
     [McpServerTool(Name = "phone_key", Destructive = false, OpenWorld = true)]
-    [Description("Press a key: back, home, recents, wake (screen on), sleep, power, volume_up, volume_down, mute, enter, delete, tab, notifications.")]
+    [Description("Press a key: back, home, recents, enter, delete, tab (on the chosen display); wake, sleep, power, " +
+                 "volume_up, volume_down, mute, notifications (whole phone). Returns the new element list.")]
     public Task<CallToolResult> PhoneKey(
         [Description("Key name.")] string key,
         [Description("How many times (1-20, default 1).")] int repeat = 1,
+        [Description(DisplayParam)] string? display = null,
+        [Description(ImageParam)] bool include_image = false,
         CancellationToken ct = default)
-        => Run(() => _phone.KeyAsync(key, repeat, ct));
+        => Run(() => _phone.KeyAsync(key, repeat, display, include_image, ct));
 
     [McpServerTool(Name = "phone_open_app", Destructive = false, OpenWorld = true)]
-    [Description("Launch an app by its label as shown on the phone (e.g. '카카오톡', 'Settings') or by package name.")]
+    [Description("Start an app by its label as shown on the phone (e.g. '카카오톡', 'Settings') or by package name. Returns its element list.")]
     public Task<CallToolResult> PhoneOpenApp(
         [Description("App label or package name.")] string app,
+        [Description(DisplayParam)] string? display = null,
+        [Description(ImageParam)] bool include_image = false,
         CancellationToken ct = default)
-        => Run(() => _phone.OpenAppAsync(app, ct));
+        => Run(() => _phone.OpenAppAsync(app, display, include_image, ct));
+
+    [McpServerTool(Name = "phone_open_settings", Destructive = false, OpenWorld = true)]
+    [Description("Open a settings screen directly: main, battery, battery_saver, wifi, bluetooth, hotspot, mobile_network, " +
+                 "data_usage, connections, airplane, nfc, display, sound, notifications, apps, app_details (needs package), " +
+                 "location, security, privacy, storage, accessibility, date_time, language, developer, about. " +
+                 "Returns its element list. Opening is safe; changing a setting needs the user's confirmation.")]
+    public Task<CallToolResult> PhoneOpenSettings(
+        [Description("Page name from the list.")] string page,
+        [Description("Package name, for app_details.")] string? package = null,
+        [Description(DisplayParam)] string? display = null,
+        [Description(ImageParam)] bool include_image = false,
+        CancellationToken ct = default)
+        => Run(() => _phone.OpenSettingsAsync(page, package, display, include_image, ct));
+
+    [McpServerTool(Name = "phone_show_to_user", Destructive = false, OpenWorld = true)]
+    [Description("Move the app open on the AI's hidden display to the user's screen so they can see or finish it there. " +
+                 "If the app cannot be moved it is started on the user's screen instead. Afterwards tools act on the main screen.")]
+    public Task<CallToolResult> PhoneShowToUser(
+        [Description(ImageParam)] bool include_image = false,
+        CancellationToken ct = default)
+        => Run(() => _phone.ShowToUserAsync(include_image, ct));
 
     [McpServerTool(Name = "phone_list_apps", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("List launchable apps (label and package), optionally filtered by a word in the label or package.")]
@@ -124,7 +169,7 @@ public sealed class PhoneTools
         => Run(() => _phone.ListAppsAsync(query, ct));
 
     [McpServerTool(Name = "phone_status", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Connection state, phone model and Android version, battery, screen on/off, foreground app.")]
+    [Description("Connection, model and Android version, battery, screen on/off, the app on the user's screen and on the AI display.")]
     public Task<CallToolResult> PhoneStatus(CancellationToken ct = default)
         => Run(() => _phone.StatusAsync(ct));
 }
