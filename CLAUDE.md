@@ -23,6 +23,7 @@ Terms follow `CONTEXT.md`. A `CONTEXT.md` in a parent folder, if any, does not a
 |---|---|---|
 | `src/Twinput.Contracts/` | Management session | The contract between the two modules. Other sessions must not edit it |
 | `src/Twinput.Phone/`, `tests/Twinput.Phone.Tests/`, `spike/`, `tools/` (except the items below), `docs/phase0.md` | Phone engine session (Opus) | ADB, scrcpy server, UHID, phone cursor tracking |
+| `src/Twinput.Mcp/`, `tests/Twinput.Mcp.Tests/` | Phone engine session (Opus) | Prototype MCP server that lets an AI assistant see and operate the phone over adb |
 | `src/Twinput.App/`, `tests/Twinput.App.Tests/` | Windows input app session (Sonnet) | Hooks, edge detection, HID conversion, tray UI, update UI |
 | `android/`, `docs/companion.md` | Phone companion app session (Opus) | Android app (Kotlin), its build and signing setup |
 | `.github/`, `scripts/`, `Directory.Build.props`, `CHANGELOG.md`, `README.md`, `README.ko.md`, `THIRD-PARTY-NOTICES.md`, `docs/images/`, `tools/*.ps1`, `tools/versions.json` | Windows input app session (Sonnet) | Installer, release automation, documentation |

@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Prototype stdio MCP server: lets an AI assistant (Claude Desktop, Claude Code) see and operate a USB-connected
+    Android phone over adb. Not part of the tray app. See docs/ai-agent.md.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Twinput.Mcp</RootNamespace>
+    <AssemblyName>Twinput.Mcp</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Twinput.Mcp.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol" Version="2.4.0" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.1" />
+    <PackageReference Include="System.Drawing.Common" Version="8.0.10" />
+  </ItemGroup>
+
+  <!-- adb and scrcpy-server travel with the exe (tools\ next to it). Fetch them first with tools/fetch-tools.ps1. -->
+  <ItemGroup>
+    <None Include="..\..\tools\platform-tools\adb.exe;..\..\tools\platform-tools\AdbWinApi.dll;..\..\tools\platform-tools\AdbWinUsbApi.dll"
+          Link="tools\platform-tools\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\tools\platform-tools\adb.exe')" />
+    <None Include="..\..\tools\scrcpy-server" Link="tools\scrcpy-server" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\tools\scrcpy-server')" />
+    <None Include="twinput-mcp.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
