@@ -3,21 +3,29 @@
 Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `---` line and the Korean notes. `## [Unreleased]` collects the changes for the next release; `scripts/release.ps1 X.Y.Z` renames it to the new version and date. The app's update window (current language only) and the GitHub release notes show the entry as written (the app UI is available in Korean and English).
 버전마다 `## [X.Y.Z] - 날짜` 항목을 두고, 영문 설명 다음에 `---` 줄과 한글 설명을 씁니다. `## [Unreleased]`에는 다음 릴리스의 변경 내용을 모아 두고, `scripts/release.ps1 X.Y.Z`가 이를 새 버전과 날짜로 바꿉니다. 업데이트 창에는 현재 언어 부분만, GitHub 릴리스 노트에는 이 내용이 그대로 나옵니다.
 
-## [Unreleased]
+## [0.10.0] - 2026-12-01
 
 ### Added
-- Help for the wireless dongle: when the Twinput dongle is plugged in but the phone is not connected over Bluetooth (and no USB cable is connected), the connection help window and notification now say to turn on the phone's Bluetooth, pair "Twinput" the first time, or use a USB cable.
+- Help for the wireless dongle: when the Twinput dongle is plugged in but the phone is not connected over Bluetooth (and no USB cable is connected), the connection help window and notification now say to turn on the phone's Bluetooth, pair "Twinput" the first time, or (with the cable connection option on) use a USB cable.
 - **The Twinput dongle is now the normal connection.** The USB cable connection needs USB debugging on the phone, which some banking and security apps refuse to run with, so it is now an **advanced option**: tray menu → **Use USB cable connection (needs USB debugging)**, off by default for new installs. Turning it on shows a warning about USB debugging and banking apps. If you already used Twinput with a USB cable, the option is turned on once for you so nothing stops working.
 - While the cable connection is off, the USB-only tray items (**Keep phone screen on while connected**, **Turn off phone USB debugging on exit**, **Install phone helper app…**) are hidden.
 - New help message when no dongle is plugged in: plug the Twinput dongle into a USB port (it does not mention USB debugging).
+- Unplugging the dongle while Twinput runs is noticed within a few seconds, and plugging it back in reconnects without restarting the app.
+
+### Changed
+- Twinput no longer starts adb while the USB cable connection is off, and stops the adb server it started when you turn the option off or exit. adb now runs without network discovery, so Windows should no longer ask to allow adb through the firewall.
 
 ---
 
 ### 추가
-- 무선 동글 안내: Twinput 동글은 꽂혀 있는데 폰이 블루투스로 연결되지 않았고 USB 케이블도 없으면, 연결 문제 안내 창과 알림이 폰의 블루투스를 켜고, 처음이면 "Twinput"을 페어링하고, 또는 USB 케이블을 쓰라고 알려 줍니다.
+- 무선 동글 안내: Twinput 동글은 꽂혀 있는데 폰이 블루투스로 연결되지 않았고 USB 케이블도 없으면, 연결 문제 안내 창과 알림이 폰의 블루투스를 켜고, 처음이면 "Twinput"을 페어링하라고 알려 줍니다(USB 케이블 연결 옵션이 켜져 있으면 USB 케이블을 써도 됩니다).
 - **이제 Twinput 동글이 기본 연결입니다.** USB 케이블 연결은 폰의 USB 디버깅이 필요한데 일부 은행·보안 앱이 이를 켜 두면 실행을 거부하므로 **고급 옵션**이 되었습니다. 트레이 메뉴 → **USB 케이블 연결 사용 (USB 디버깅 필요)**이며 새 설치는 꺼져 있습니다. 켤 때 USB 디버깅과 은행 앱에 대한 경고가 나옵니다. 이미 USB 케이블로 쓰고 있었다면 아무것도 끊기지 않도록 처음 한 번 저절로 켜집니다.
 - 케이블 연결이 꺼져 있으면 USB 전용 트레이 항목(**연결된 동안 폰 화면 켜짐 유지**, **종료할 때 폰 USB 디버깅 끄기**, **폰 도우미 앱 설치…**)이 숨겨집니다.
 - 동글이 꽂혀 있지 않을 때의 새 안내: Twinput 동글을 USB 포트에 꽂으세요(USB 디버깅 이야기는 하지 않습니다).
+- Twinput 실행 중에 동글을 빼면 몇 초 안에 알아채고, 다시 꽂으면 앱을 다시 시작하지 않아도 연결됩니다.
+
+### 변경
+- USB 케이블 연결이 꺼져 있으면 adb를 실행하지 않고, 옵션을 끄거나 종료할 때 Twinput이 띄운 adb 서버를 끕니다. adb가 네트워크 검색 없이 실행되므로 Windows가 adb의 방화벽 허용을 묻지 않을 것입니다.
 
 ## [0.9.0] - 2026-11-30
 
