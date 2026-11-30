@@ -28,6 +28,11 @@ public enum PhoneLinkProblem
     /// (폰 블루투스가 꺼졌거나, 아직 페어링하지 않았거나, 폰이 멀리 있음).
     /// </summary>
     DongleNotConnected,
+    /// <summary>
+    /// Twinput 동글이 PC 에 꽂혀 있지 않고, USB 케이블 연결(<see cref="IPhoneLink.UsbLinkEnabled"/>)은 꺼져 있음.
+    /// 동글이 제품의 기본 연결이므로 USB 디버깅을 켜라고 안내하지 않는다.
+    /// </summary>
+    NoDongle,
 }
 
 /// <summary>동작은 하지만 품질을 떨어뜨리는 폰 설정.</summary>

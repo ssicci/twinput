@@ -92,6 +92,14 @@ public interface IPhoneLink : IAsyncDisposable
     bool KeepScreenOn { get => false; set { } }
 
     /// <summary>
+    /// USB 케이블(adb) 연결을 쓸지. 앱이 사용자 설정을 넣는다 (기본은 꺼짐: 동글이 제품의 기본 연결이고,
+    /// USB 연결은 폰의 USB 디버깅을 켜야 해서 사용자가 고급 설정에서 직접 켤 때만 쓴다).
+    /// 끄면 구현은 adb 를 실행하지 않고 폰 감시도 하지 않으며, 이미 USB 로 연결돼 있으면 끊는다.
+    /// 동글을 지원하지 않는 구현(USB 전용)은 무시한다. 어느 스레드에서나 설정할 수 있고 즉시 반환해야 한다.
+    /// </summary>
+    bool UsbLinkEnabled { get => true; set { } }
+
+    /// <summary>
     /// 폰 감시와 연결을 시작한다. 폰이 없어도 실패하지 않고, 연결·끊김·재연결을
     /// StateChanged 로 알리며 Dispose 될 때까지 계속 동작한다.
     /// </summary>
