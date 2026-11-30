@@ -228,23 +228,26 @@ public sealed class PhoneSession : IAsyncDisposable
         string? pkg = state.TopPackage(t.DisplayId);
         var (w, h) = SizeOf(t, state);
 
+        // The screenshot is taken at the same time as the element list: it is the fallback when the list times out
+        // (measured: after a timed-out dump there was no time left to capture one), and costs no extra wait otherwise.
+        Task<Screenshot>? capture = Budget.Has(TimeSpan.FromMilliseconds(500) + Reserve)
+            ? CaptureAsync(t, state.Awake != false, ct)
+            : null;
         List<UiNode> items = [];
         string? uiProblem = null;
-        var imageTime = TimeSpan.FromMilliseconds(700);
         if (includeElements)
-            (items, uiProblem) = await ElementsAsync(t, state, pkg, w, h, includeImage ? imageTime : TimeSpan.Zero, ct).ConfigureAwait(false);
+            (items, uiProblem) = await ElementsAsync(t, state, pkg, w, h, TimeSpan.Zero, ct).ConfigureAwait(false);
 
         Screenshot? shot = null;
         bool wantImage = includeImage || (includeElements && uiProblem != null);
-        if (wantImage)
+        if (capture == null) { if (wantImage) notes.Add("screenshot skipped: not enough time left in this call"); }
+        else if (wantImage)
         {
-            if (!Budget.Has(TimeSpan.FromMilliseconds(500) + Reserve)) notes.Add("screenshot skipped: not enough time left in this call");
-            else
-            {
-                try { shot = await CaptureAsync(t, state.Awake != false, ct).ConfigureAwait(false); }
-                catch (PhoneException e) { notes.Add("no screenshot: " + e.Message); }
-            }
+            try { shot = await capture.WaitAsync(Budget.Cap(TimeSpan.FromSeconds(3), Reserve), ct).ConfigureAwait(false); }
+            catch (TimeoutException) { notes.Add("screenshot timed out"); }
+            catch (PhoneException e) { notes.Add("no screenshot: " + e.Message); }
         }
+        else _ = capture.ContinueWith(c => _ = c.Exception, TaskContinuationOptions.OnlyOnFaulted); // not needed
         if (shot != null) (w, h) = (shot.DeviceWidth, shot.DeviceHeight);
         double scale = shot?.Scale ?? Scaling.ScaleFor(w, h, Config.ScreenshotMaxSide);
         var (iw, ih) = Scaling.ImageSize(w, h, scale);
@@ -481,6 +484,7 @@ public sealed class PhoneSession : IAsyncDisposable
         var t = await TargetAsync(display, state, ct).ConfigureAwait(false);
         string outp = await _adb.ShellAsync($"am start --display {t.DisplayId} {Flags(t)} -n {component}", ct, 2, "start app").ConfigureAwait(false);
         if (outp.Contains("Error", StringComparison.Ordinal)) throw new PhoneException($"Could not start {component}: {outp.Trim()}");
+        await Budget.Delay(400, ct).ConfigureAwait(false); // let the new screen come up before reading which app is on top
         return (await ObserveAsync(t, null, includeImage, true, $"Started {label} ({package}).", ct).ConfigureAwait(false)).Result;
     }, ct);
 
@@ -493,6 +497,7 @@ public sealed class PhoneSession : IAsyncDisposable
             ?? throw new PhoneException("Unknown page. Use one of: " + string.Join(", ", SettingsPages.Actions.Keys));
         string outp = await _adb.ShellAsync($"am start --display {t.DisplayId} {args}", ct, 2, "start settings").ConfigureAwait(false);
         if (outp.Contains("Error", StringComparison.Ordinal)) throw new PhoneException($"This phone has no '{page}' settings screen: {outp.Trim()}");
+        await Budget.Delay(400, ct).ConfigureAwait(false); // let the new screen come up before reading which app is on top
         return (await ObserveAsync(t, null, includeImage, true, $"Started settings page '{page}'.", ct).ConfigureAwait(false)).Result;
     }, ct);
 

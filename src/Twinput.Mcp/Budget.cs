@@ -15,7 +15,11 @@ internal sealed class StepTimeoutException(string step, TimeSpan limit)
 /// </summary>
 internal sealed class Budget : IDisposable
 {
-    public static readonly TimeSpan ToolLimit = TimeSpan.FromSeconds(5);
+    /// <summary>
+    /// Internal limit of a tool call. The promise is an answer within 5 s; process start-up, the MCP round trip and
+    /// putting the answer together need the rest (measured: a 5.0 s budget answered after 5.03 s).
+    /// </summary>
+    public static readonly TimeSpan ToolLimit = TimeSpan.FromSeconds(4.7);
 
     private static readonly AsyncLocal<Budget?> CurrentBudget = new();
 

@@ -56,6 +56,7 @@ internal static class Cli
                     "tap" when arg.Split(' ') is [var n] => await phone.TapAsync(int.Parse(n), null, null, display, false, ct),
                     "tap" when arg.Split(' ') is [var x, var y] => await phone.TapAsync(null, double.Parse(x), double.Parse(y), display, false, ct),
                     "lpress" when arg.Split(' ') is [var x, var y] => await phone.LongPressAsync(null, double.Parse(x), double.Parse(y), 800, display, false, ct),
+                    "scroll" => await phone.ScrollAsync(arg, 0.5, null, display, false, ct),
                     "key" => await phone.KeyAsync(arg, 1, display, false, ct),
                     "back" => await phone.KeyAsync("back", 1, display, false, ct),
                     "type" => await phone.TypeAsync(arg.Replace(" --submit", ""), arg.EndsWith("--submit"), null, display, false, ct),

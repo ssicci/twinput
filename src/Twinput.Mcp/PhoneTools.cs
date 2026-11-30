@@ -53,7 +53,7 @@ public sealed class PhoneTools
             {
                 _ = work.ContinueWith(t => PhoneSession.Log("late tool result dropped: " + t.Exception?.GetBaseException().Message),
                     TaskContinuationOptions.OnlyOnFaulted);
-                return Error($"The phone did not answer within {Budget.ToolLimit.TotalSeconds:F0} s. Check the screen with phone_screen; do not repeat the action blindly.");
+                return Error($"The phone did not answer within 5 s. Check the screen with phone_screen; do not repeat the action blindly.");
             }
             var r = await work.ConfigureAwait(false);
             var content = new List<ContentBlock> { new TextContentBlock { Text = r.Text } };
@@ -66,7 +66,7 @@ public sealed class PhoneTools
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return Error($"The call ran out of its {Budget.ToolLimit.TotalSeconds:F0} s. Check the screen with phone_screen; do not repeat the action blindly.");
+            return Error($"The call ran out of its 5 s. Check the screen with phone_screen; do not repeat the action blindly.");
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
