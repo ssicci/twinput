@@ -140,6 +140,7 @@ internal sealed class TrayApp : ApplicationContext
         Logger.Info("USB 케이블 연결 사용 → " + enable);
         _trayMenu?.RefreshAutostart();
         RefreshTray();
+        _guide?.Apply(_link.State, _link.Diagnosis);   // 열려 있는 안내 창의 단계도 바로 바꾼다
     }
 
     private void ShowLegacyNotice()
@@ -274,7 +275,7 @@ internal sealed class TrayApp : ApplicationContext
         // 도우미 앱이 있으면 꽂은 직후 USB 디버깅이 켜질 때까지 PC 에는 2~3초 "꺼짐"으로 보인다. 그동안은 알리지 않는다.
         TimeSpan? delay = _companionPresent && d.Problem == PhoneLinkProblem.DebuggingOff ? TimeSpan.FromSeconds(10) : null;
         if (_notifier.Update(d.Problem, ready, DateTime.UtcNow, delay) is { } problem
-            && GuidanceTable.For(problem) is { } g)
+            && GuidanceTable.For(problem, usbLinkEnabled: _settings.UsbLinkEnabled) is { } g)
         {
             _problemShown = true;
             if (_toast?.ShowProblem(g) == true)
@@ -358,7 +359,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (_guide == null || _guide.IsDisposed)
         {
-            _guide = new GuideForm(_link);
+            _guide = new GuideForm(_link, () => _settings.UsbLinkEnabled);
             _guide.FormClosed += (_, _) => _guide = null;
             _guide.Show();
         }

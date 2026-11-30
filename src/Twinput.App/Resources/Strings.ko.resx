@@ -56,7 +56,7 @@
   <data name="Guide_Connecting" xml:space="preserve"><value>폰에 연결하는 중입니다…</value></data>
   <data name="Guide_NoDetail" xml:space="preserve"><value>(자세한 정보 없음)</value></data>
   <data name="Guide_AccelCause" xml:space="preserve"><value>폰의 포인터 가속이 켜져 있어 마우스를 빠르게 움직이면 노트북으로 돌아오는 시점이 늦어집니다.</value></data>
-  <data name="Guide_AccelManual" xml:space="preserve"><value>직접 바꾸려면 폰에서 설정 → 일반 → 마우스 및 트랙패드(기기에 따라 이름이 다를 수 있음)에서 포인터 가속을 끄세요.</value></data>
+  <data name="Guide_AccelManual" xml:space="preserve"><value>직접 바꾸려면 폰에서 설정 → 일반 → 마우스 및 트랙패드 (기기에 따라 이름이 다를 수 있음)에서 포인터 가속을 끄세요.</value></data>
   <data name="Guide_NoDevice_Short" xml:space="preserve"><value>폰이 연결되지 않음</value></data>
   <data name="Guide_NoDevice_Cause" xml:space="preserve"><value>폰이 연결되지 않았거나, 충전만 되는 케이블입니다.</value></data>
   <data name="Guide_NoDevice_Steps" xml:space="preserve"><value>케이블을 폰과 노트북에 다시 꽂아 보세요.
@@ -116,7 +116,7 @@ Android Studio, Smart Switch, 다른 scrcpy가 켜져 있으면 종료한 뒤 �
 {0}</value></data>
   <data name="Menu_Autostart" xml:space="preserve"><value>Windows 시작 시 자동 실행</value></data>
   <data name="Menu_AutostartDevNote" xml:space="preserve"><value> (설치본에서만 가능)</value></data>
-  <data name="Menu_AutostartDisabledHint" xml:space="preserve"><value>Windows 설정(앱 → 시작 프로그램)에서 꺼져 있습니다. 이 항목을 선택하면 다시 켭니다.</value></data>
+  <data name="Menu_AutostartDisabledHint" xml:space="preserve"><value>Windows 설정 (앱 → 시작 프로그램)에서 꺼져 있습니다. 이 항목을 선택하면 다시 켭니다.</value></data>
   <data name="Menu_OpenFolder" xml:space="preserve"><value>설치 폴더 열기</value></data>
   <data name="Menu_DisableDebugging" xml:space="preserve"><value>종료할 때 폰 USB 디버깅 끄기</value></data>
   <data name="Menu_DisableDebuggingHint" xml:space="preserve"><value>USB 디버깅이 켜져 있으면 은행·증권 앱이 실행을 거부할 수 있습니다. Twinput을 종료할 때 폰의 USB 디버깅을 끕니다. 다시 쓰려면 폰의 개발자 옵션에서 USB 디버깅을 직접 켜야 합니다.</value></data>
@@ -134,7 +134,7 @@ Twinput이 USB로 설치하고 설정까지 해 줍니다: USB 디버깅 설정�
   <data name="Companion_Failed" xml:space="preserve"><value>폰 도우미 앱을 설치하지 못했습니다. 폰의 잠금이 풀려 있고 연결되어 있는지 확인한 뒤 다시 시도하세요. 자세한 내용은 로그 파일에 있습니다.</value></data>
   <data name="Menu_PhoneSlot" xml:space="preserve"><value>폰 위치 설정…</value></data>
   <data name="Slot_Title" xml:space="preserve"><value>폰 위치 설정</value></data>
-  <data name="Slot_Hint" xml:space="preserve"><value>폰을 끌어서 모니터의 빈 가장자리(점선)에 놓으세요. 그 가장자리의 빈 구간 전체가 폰으로 연결됩니다.</value></data>
+  <data name="Slot_Hint" xml:space="preserve"><value>폰을 끌어서 모니터의 빈 가장자리 (점선)에 놓으세요. 그 가장자리의 빈 구간 전체가 폰으로 연결됩니다.</value></data>
   <data name="Slot_Remember" xml:space="preserve"><value>위치는 지금 모니터 구성에 대해 기억됩니다. 모니터가 다른 책상에서는 따로 정할 수 있습니다.</value></data>
   <data name="Slot_FirstTime" xml:space="preserve"><value>처음 보는 모니터 구성입니다. 폰이 놓인 위치를 정해 주세요.</value></data>
   <data name="Slot_Phone" xml:space="preserve"><value>폰</value></data>
@@ -144,11 +144,11 @@ Twinput이 USB로 설치하고 설정까지 해 줍니다: USB 디버깅 설정�
   <data name="Toast_LayoutText" xml:space="preserve"><value>새 모니터 구성입니다. 폰 위치를 정해 주세요.</value></data>
   <data name="Toast_LayoutOpen" xml:space="preserve"><value>폰 위치 설정</value></data>
   <data name="Legacy_Notice" xml:space="preserve"><value>PhoneEdge가 Twinput으로 이름이 바뀌었습니다. 설정은 옮겨 왔으니 설정 → 앱 → 설치된 앱에서 PhoneEdge를 제거하세요.</value></data>
-  <data name="Legacy_Running" xml:space="preserve"><value>PhoneEdge가 아직 실행 중입니다. 두 앱이 동시에 마우스와 키보드를 가로채지 않도록 PhoneEdge를 먼저 종료하세요(트레이 아이콘 → 종료).</value></data>
+  <data name="Legacy_Running" xml:space="preserve"><value>PhoneEdge가 아직 실행 중입니다. 두 앱이 동시에 마우스와 키보드를 가로채지 않도록 PhoneEdge를 먼저 종료하세요 (트레이 아이콘 → 종료).</value></data>
   <data name="Menu_KeepScreenOn" xml:space="preserve"><value>연결된 동안 폰 화면 켜짐 유지</value></data>
   <data name="Menu_KeepScreenOnHint" xml:space="preserve"><value>화면이 계속 켜져 있으니 배터리와 화면 잔상에 유의하세요. 케이블을 빼면 원래대로 돌아갑니다.</value></data>
   <data name="Guide_Dongle_Short" xml:space="preserve"><value>폰이 블루투스로 연결되지 않음</value></data>
-  <data name="Guide_Dongle_Cause" xml:space="preserve"><value>Twinput 동글은 꽂혀 있지만 폰이 블루투스로 연결되어 있지 않습니다(USB 케이블도 연결되어 있지 않습니다).</value></data>
+  <data name="Guide_Dongle_Cause" xml:space="preserve"><value>Twinput 동글은 꽂혀 있지만 폰이 블루투스로 연결되어 있지 않습니다 (USB 케이블도 연결되어 있지 않습니다).</value></data>
   <data name="Guide_Dongle_Steps" xml:space="preserve"><value>폰의 블루투스를 켜세요.
 처음이라면 폰의 블루투스 설정에서 "Twinput"을 페어링하세요.
 폰을 노트북 가까이에 두세요.
@@ -163,4 +163,8 @@ USB 케이블 연결을 켤까요?</value></data>
   <data name="Guide_NoDongle_Steps" xml:space="preserve"><value>Twinput 동글을 노트북의 USB 포트에 꽂으세요.
 이미 꽂혀 있다면 뺐다가 다시 꽂거나 다른 USB 포트에 꽂아 보세요.
 처음이라면 폰의 블루투스를 켜고, 폰의 블루투스 설정에서 "Twinput"을 페어링하세요.</value></data>
+  <data name="Guide_Dongle_StepsUsbOff" xml:space="preserve"><value>폰의 블루투스를 켜세요.
+처음이라면 폰의 블루투스 설정에서 "Twinput"을 페어링하세요.
+폰을 노트북 가까이에 두세요.
+고급: USB 케이블로 연결하려면 Twinput 트레이 메뉴에서 "USB 케이블 연결 사용"을 켠 뒤 케이블로 연결하세요 (폰의 USB 디버깅이 필요합니다).</value></data>
 </root>

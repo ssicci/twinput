@@ -8,6 +8,7 @@ namespace Twinput.App;
 internal sealed class GuideForm : Form
 {
     private readonly IPhoneLink _link;
+    private readonly Func<bool> _usbLink;
     private readonly Label _title = new() { AutoSize = true, Font = new Font(SystemFonts.MessageBoxFont!, FontStyle.Bold), MaximumSize = new Size(480, 0) };
     private readonly Label _steps = new() { AutoSize = true, MaximumSize = new Size(480, 0), Margin = new Padding(0, 8, 0, 8) };
     private readonly Label _status = new() { AutoSize = true, MaximumSize = new Size(480, 0), ForeColor = Color.DimGray };
@@ -31,9 +32,11 @@ internal sealed class GuideForm : Form
     private PhoneLinkState _lastState;
     private PhoneLinkDiagnosis _lastDiagnosis = PhoneLinkDiagnosis.Healthy;
 
-    public GuideForm(IPhoneLink link)
+    /// <param name="usbLinkEnabled">USB 케이블 연결을 켜 두었는지 (안내 단계가 달라진다). 생략하면 켜짐으로 본다.</param>
+    public GuideForm(IPhoneLink link, Func<bool>? usbLinkEnabled = null)
     {
         _link = link;
+        _usbLink = usbLinkEnabled ?? (() => true);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
@@ -96,7 +99,7 @@ internal sealed class GuideForm : Form
         _openLog.Text = L.T("Guide_OpenLog");
         _detailToggle.Text = L.T(_detail.Visible ? "Guide_DetailsHide" : "Guide_DetailsShow");
         _status.Text = _statusKey.Length == 0 ? "" : L.T(_statusKey);
-        var guide = GuidanceTable.For(d.Problem);
+        var guide = GuidanceTable.For(d.Problem, usbLinkEnabled: _usbLink());
         bool ok = guide == null && state == PhoneLinkState.Ready;
         bool accel = (d.Warnings & PhoneLinkWarnings.PointerAcceleration) != 0;
 

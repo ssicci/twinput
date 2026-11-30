@@ -12,6 +12,9 @@ public sealed record Guidance(string ShortCause, string Cause, string[] Steps, b
 
 public static class GuidanceTable
 {
+    /// <summary>USB 연결이 꺼져 있을 때 단계가 달라지는 문제.</summary>
+    private static readonly HashSet<PhoneLinkProblem> UsbOffVariants = new() { PhoneLinkProblem.DongleNotConnected };
+
     /// <summary>문제 → 리소스 키 접두사. 문제 없음(None)은 없다.</summary>
     private static readonly Dictionary<PhoneLinkProblem, string> Keys = new()
     {
@@ -27,11 +30,16 @@ public static class GuidanceTable
         [PhoneLinkProblem.NoDongle] = "Guide_NoDongle",
     };
 
-    /// <summary>문제 없음(None)에는 null. culture 를 생략하면 현재 앱 언어.</summary>
-    public static Guidance? For(PhoneLinkProblem problem, CultureInfo? culture = null)
+    /// <summary>
+    /// 문제 없음(None)에는 null. culture 를 생략하면 현재 앱 언어.
+    /// <paramref name="usbLinkEnabled"/> 가 false 면(USB 케이블 연결을 꺼 둔 상태) "USB 케이블로 연결하세요" 단계는 효과가 없으므로,
+    /// 동글 해결 단계를 먼저 두고 마지막에 고급 설정에서 USB 케이블 연결을 켜라는 안내로 바꾼다 (키 접미사 _StepsUsbOff, 있을 때만).
+    /// </summary>
+    public static Guidance? For(PhoneLinkProblem problem, CultureInfo? culture = null, bool usbLinkEnabled = true)
     {
         if (!Keys.TryGetValue(problem, out var k)) return null;
-        string[] steps = L.T(k + "_Steps", culture).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        string stepsKey = !usbLinkEnabled && UsbOffVariants.Contains(problem) ? k + "_StepsUsbOff" : k + "_Steps";
+        string[] steps = L.T(stepsKey, culture).Split('\n', StringSplitOptions.RemoveEmptyEntries);
         return new Guidance(L.T(k + "_Short", culture), L.T(k + "_Cause", culture), steps, true);
     }
 

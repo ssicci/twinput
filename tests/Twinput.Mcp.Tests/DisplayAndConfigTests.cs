@@ -195,3 +195,15 @@ public class ConfigAndSettingsTests
         Assert.Throws<PhoneException>(() => SettingsPages.AmArguments("app_details", "x; reboot", true));
     }
 }
+
+public class AdbEnvironmentTests
+{
+    [Fact]
+    public void Adb_runs_without_mdns()
+    {
+        // The adb server inherits this; with mDNS on it opens network sockets and Windows asks about the firewall.
+        var psi = new Adb(@"C:\adb.exe").NewStartInfo(["devices"]);
+        Assert.Equal("0", psi.Environment["ADB_MDNS"]);
+        Assert.DoesNotContain("-a", psi.ArgumentList); // the server stays on localhost
+    }
+}

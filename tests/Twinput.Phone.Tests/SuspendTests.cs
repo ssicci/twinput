@@ -53,6 +53,75 @@ public sealed class SuspendTests : IDisposable
         Assert.Equal(after, CallCount());
     }
 
+    private AdbPhoneLink NewLink(Func<IReadOnlyList<string?>> adbProcesses, bool mcpRunning = false)
+        => new(Path.Combine(_dir, "adb.cmd"), Path.Combine(_dir, "scrcpy-server"),
+            new AdbPhoneLinkOptions { PollInterval = TimeSpan.FromMilliseconds(50), KeepScreenOnStateFile = Path.Combine(_dir, "k.json") }, new NoUsb())
+        { AdbProcessPaths = adbProcesses, OtherTwinputAdbUser = () => mcpRunning };
+
+    private bool KillServerCalled() => File.Exists(Calls) && File.ReadAllLines(Calls).Any(l => l.Trim() == "kill-server");
+
+    [Fact]
+    public async Task Turning_the_link_off_ends_the_adb_server_it_started()
+    {
+        var link = NewLink(() => [Path.Combine(_dir, "adb.cmd")]);
+        await using var _ = link;
+        await link.StartAsync(CancellationToken.None);
+        await WaitUntil(() => CallCount() >= 1);
+        link.Suspended = true;
+        await WaitUntil(KillServerCalled);
+        Assert.Equal("kill-server", File.ReadAllLines(Calls)[^1].Trim()); // after every other command of ours
+        int calls = CallCount();
+        await Task.Delay(300);
+        Assert.Equal(calls, CallCount());   // nothing restarts it while off
+    }
+
+    [Fact]
+    public async Task Closing_the_app_ends_the_adb_server_it_started()
+    {
+        var link = NewLink(() => [Path.Combine(_dir, "adb.cmd")]);
+        await link.StartAsync(CancellationToken.None);
+        await WaitUntil(() => CallCount() >= 1);
+        await link.DisposeAsync();
+        Assert.True(KillServerCalled());
+    }
+
+    [Theory]
+    [InlineData(false, true)]  // another adb (Android Studio, the AI phone tools' copy) on the PC
+    [InlineData(true, false)]  // the AI phone tools are running and may use our server
+    public async Task Adb_server_used_by_another_program_is_left_running(bool mcpRunning, bool foreignAdb)
+    {
+        var link = NewLink(() => foreignAdb ? [Path.Combine(_dir, "adb.cmd"), @"C:\Android\platform-tools\adb.exe"] : [Path.Combine(_dir, "adb.cmd")], mcpRunning);
+        await link.StartAsync(CancellationToken.None);
+        await WaitUntil(() => CallCount() >= 1);
+        link.Suspended = true;
+        await link.DisposeAsync();
+        Assert.False(KillServerCalled());
+    }
+
+    [Fact]
+    public async Task Link_that_never_ran_adb_does_not_end_a_server()
+    {
+        var link = NewLink(() => [Path.Combine(_dir, "adb.cmd")]);
+        link.Suspended = true;
+        await link.StartAsync(CancellationToken.None);
+        await Task.Delay(200);
+        await link.DisposeAsync();
+        Assert.Equal(0, CallCount());
+    }
+
+    [Theory]
+    [InlineData(new[] { @"C:\T\adb.exe" }, false, true)]
+    [InlineData(new[] { @"c:\t\ADB.EXE", @"C:\T\adb.exe" }, false, true)]
+    [InlineData(new[] { @"C:\T\adb.exe" }, true, false)]
+    [InlineData(new[] { @"C:\T\adb.exe", @"C:\Other\adb.exe" }, false, false)]
+    [InlineData(new string[0], false, false)]
+    public void Server_is_ended_only_when_every_adb_is_ours(string[] paths, bool mcp, bool stop)
+        => Assert.Equal(stop, AdbPhoneLink.ShouldStopServer(@"C:\T\adb.exe", paths, mcp));
+
+    [Fact]
+    public void Unreadable_adb_process_counts_as_another_program()
+        => Assert.False(AdbPhoneLink.ShouldStopServer(@"C:\T\adb.exe", [@"C:\T\adb.exe", null], false));
+
     private static async Task WaitUntil(Func<bool> condition)
     {
         var until = DateTime.UtcNow.AddSeconds(10);
@@ -61,5 +130,17 @@ public sealed class SuspendTests : IDisposable
             if (DateTime.UtcNow > until) throw new TimeoutException();
             await Task.Delay(20);
         }
+    }
+}
+
+public class AdbEnvironmentTests
+{
+    [Fact]
+    public void Adb_runs_without_mdns()
+    {
+        // The adb server inherits this; with mDNS on it opens network sockets and Windows asks about the firewall.
+        var psi = new Twinput.Phone.Adb.AdbRunner(@"C:\adb.exe", _ => { }).CreateStartInfo(["devices", "-l"]);
+        Assert.Equal("0", psi.Environment["ADB_MDNS"]);
+        Assert.DoesNotContain("-a", psi.ArgumentList); // the server stays on localhost
     }
 }

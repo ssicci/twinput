@@ -177,7 +177,7 @@ internal sealed class Adb
         }
     }
 
-    private ProcessStartInfo NewStartInfo(IEnumerable<string> args)
+    internal ProcessStartInfo NewStartInfo(IEnumerable<string> args)
     {
         var psi = new ProcessStartInfo(AdbPath)
         {
@@ -193,6 +193,12 @@ internal sealed class Adb
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
+        // No mDNS: the adb server inherits the environment of the adb command that starts it, and with mDNS on it
+        // opens network sockets to discover phones on the Wi-Fi (Windows then asks to allow adb through the firewall).
+        // Twinput connects over USB only. ADB_MDNS=0 skips mDNS discovery in the server (adb client/main.cpp:
+        // `if (mdns::is_enabled()) init_mdns_transport_discovery();`, client/mdns_utils.cpp: is_enabled() is false
+        // only for "0"). The server keeps its default address, localhost:5037 (no -a).
+        psi.Environment["ADB_MDNS"] = "0";
         foreach (var a in args) psi.ArgumentList.Add(a);
         return psi;
     }

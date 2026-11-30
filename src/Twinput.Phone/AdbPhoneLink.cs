@@ -365,7 +365,85 @@ public sealed class AdbPhoneLink : IPhoneLink, ISuspendableLink
             _adb.Log(value ? "USB link suspended" : "USB link resumed");
             if (value) UpdateDiagnosisCore(PhoneLinkProblem.None, null);
             Wake();
+            if (value) _serverStop = Task.Run(() => StopServerWhenIdleAsync(() => _suspended));
         }
+    }
+
+    // ---- adb 서버 정리 ----
+
+    private Task _serverStop = Task.CompletedTask;
+    private int _keeperWorking;
+
+    /// <summary>Paths of the running adb.exe processes (server and clients); null where the path cannot be read.</summary>
+    internal Func<IReadOnlyList<string?>> AdbProcessPaths { get; set; } = () => ProcessPaths("adb");
+
+    /// <summary>True while another Twinput program that uses adb runs (the AI phone tools, Twinput.Mcp).</summary>
+    internal Func<bool> OtherTwinputAdbUser { get; set; } = () => ProcessPaths("Twinput.Mcp").Count > 0;
+
+    /// <summary>
+    /// Whether to end the adb server when the USB link stops: only when every adb process on the PC runs from our own
+    /// adb.exe (so the server is the one our commands started, and no other adb, such as Android Studio's or the AI
+    /// phone tools' copy, is talking to it), and the AI phone tools are not running (they may use our server between
+    /// calls). Otherwise the server is left alone: ending it would break that other program's connection.
+    /// </summary>
+    internal static bool ShouldStopServer(string ourAdb, IReadOnlyList<string?> adbPaths, bool otherTwinputAdbUser)
+        => adbPaths.Count > 0 && !otherTwinputAdbUser
+           && adbPaths.All(p => p != null && string.Equals(Path.GetFullPath(p), Path.GetFullPath(ourAdb), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// After the link stopped: waits until the connection is closed, screen keep-on has put the phone's setting back
+    /// and no adb command of ours is running, then ends the adb server when <see cref="ShouldStopServer"/> allows.
+    /// </summary>
+    private async Task StopServerWhenIdleAsync(Func<bool> stillWanted, int waitSeconds = 15)
+    {
+        try
+        {
+            var until = DateTime.UtcNow + TimeSpan.FromSeconds(waitSeconds);
+            while (DateTime.UtcNow < until)
+            {
+                if (!stillWanted()) return;
+                if (AdbQuiet())
+                {
+                    await Task.Delay(300).ConfigureAwait(false); // background clean-up (forward --remove) may start right after
+                    if (AdbQuiet()) break;
+                }
+                await Task.Delay(100).ConfigureAwait(false);
+            }
+            if (stillWanted()) await StopServerAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) { _adb.Log("adb server stop: " + ex.Message); }
+    }
+
+    private bool AdbQuiet()
+        => State == PhoneLinkState.Disconnected && !_keeper.Holding && Volatile.Read(ref _keeperWorking) == 0 && _adb.Idle;
+
+    private async Task StopServerAsync()
+    {
+        if (!_adb.Used) return; // this link ran no adb since the last stop: the server is not ours to end
+        var paths = AdbProcessPaths();
+        if (paths.Count == 0) { _adb.ClearUsed(); return; }
+        if (!ShouldStopServer(_adb.AdbPath, paths, OtherTwinputAdbUser()))
+        {
+            _adb.Log("adb server left running: another program uses adb");
+            return;
+        }
+        try { await _adb.RunAsync(["kill-server"], TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false); }
+        catch (Exception ex) { _adb.Log("kill-server: " + ex.Message); }
+        _adb.ClearUsed();
+        _adb.Log("adb server stopped");
+    }
+
+    private static IReadOnlyList<string?> ProcessPaths(string name)
+    {
+        var list = new List<string?>();
+        foreach (var p in Process.GetProcessesByName(name))
+        {
+            using (p)
+            {
+                try { list.Add(p.MainModule?.FileName); } catch { list.Add(null); }
+            }
+        }
+        return list;
     }
 
     private CancellationToken RunToken { get { lock (_suspendLock) return _run.Token; } }
@@ -523,6 +601,7 @@ public sealed class AdbPhoneLink : IPhoneLink, ISuspendableLink
             bool ready = main != null && State == PhoneLinkState.Ready;
             bool want = _keepScreenOn && ready;
             var retry = Timeout.InfiniteTimeSpan;
+            Interlocked.Increment(ref _keeperWorking);
             try
             {
                 if (_keeper.Holding && _keeper.Ended.IsCompleted) await _keeper.ReleaseAsync("instance ended").ConfigureAwait(false);
@@ -540,6 +619,7 @@ public sealed class AdbPhoneLink : IPhoneLink, ISuspendableLink
                 _adb.Log("keep screen on: " + ex.Message);
                 retry = TimeSpan.FromSeconds(10);
             }
+            finally { Interlocked.Decrement(ref _keeperWorking); }
             await Task.WhenAny(_keeperWake.WaitAsync(retry, ct), _keeper.Ended).ConfigureAwait(false);
         }
         await _keeper.ReleaseAsync("closing").ConfigureAwait(false);
@@ -913,6 +993,9 @@ public sealed class AdbPhoneLink : IPhoneLink, ISuspendableLink
         {
             try { await _keeperTask.ConfigureAwait(false); } catch { }
         }
+        // End the adb server we started, once our own clean-up commands (forward --remove) are done.
+        try { await _serverStop.ConfigureAwait(false); } catch { }
+        await StopServerWhenIdleAsync(() => true, waitSeconds: 5).ConfigureAwait(false);
         _queue.Writer.TryComplete();
         try { await _worker.ConfigureAwait(false); } catch { }
         _lifetime.Dispose();

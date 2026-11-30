@@ -163,4 +163,8 @@ Turn on USB cable connection?</value></data>
   <data name="Guide_NoDongle_Steps" xml:space="preserve"><value>Plug the Twinput dongle into a USB port of the laptop.
 If it is already plugged in, unplug it and plug it in again, or try another USB port.
 The first time, turn on the phone's Bluetooth and pair "Twinput" in the phone's Bluetooth settings.</value></data>
+  <data name="Guide_Dongle_StepsUsbOff" xml:space="preserve"><value>Turn on Bluetooth on the phone.
+The first time, open the phone's Bluetooth settings and pair "Twinput".
+Keep the phone close to the laptop.
+Advanced: to use a USB cable instead, turn on "Use USB cable connection" in the Twinput tray menu, then connect the cable (this needs USB debugging on the phone).</value></data>
 </root>

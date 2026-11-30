@@ -185,4 +185,50 @@ public sealed class UsbLinkTests : IDisposable
         Assert.DoesNotContain("디버깅", all);
         Assert.True(g.Steps.Length >= 2);
     }
+
+    // ---- DongleNotConnected: USB 연결 설정에 따라 마지막 단계가 달라진다 ----
+
+    [Theory]
+    [InlineData("en", "USB cable", "Use USB cable connection")]
+    [InlineData("ko", "USB 케이블", "USB 케이블 연결 사용")]
+    public void DongleNotConnectedStepsDependOnTheUsbLinkSetting(string lang, string cable, string settingName)
+    {
+        var c = L.CultureFor(lang);
+        var on = GuidanceTable.For(PhoneLinkProblem.DongleNotConnected, c, usbLinkEnabled: true)!;
+        var off = GuidanceTable.For(PhoneLinkProblem.DongleNotConnected, c, usbLinkEnabled: false)!;
+        var dflt = GuidanceTable.For(PhoneLinkProblem.DongleNotConnected, c)!;
+
+        // 켜져 있을 때(와 기본)는 지금 문구 그대로: 마지막 단계가 USB 케이블로 연결하라는 것
+        Assert.Equal(on.Steps, dflt.Steps);
+        Assert.Contains(cable, on.Steps[^1]);
+        Assert.DoesNotContain(settingName, on.Steps[^1]);
+
+        // 꺼져 있을 때: 동글 해결 단계가 먼저(그대로), 마지막은 고급 설정에서 켠 뒤 케이블로 연결
+        Assert.Equal(on.Steps.Length, off.Steps.Length);
+        Assert.Equal(on.Steps[..^1], off.Steps[..^1]);
+        Assert.Contains(settingName, off.Steps[^1]);
+        Assert.NotEqual(on.Steps[^1], off.Steps[^1]);
+        // USB 디버깅은 기본 해결책으로 내세우지 않는다: 동글 단계(앞의 단계)에는 나오지 않고, 마지막 고급 단계에서만 덧붙인다
+        Assert.All(off.Steps[..^1], st => Assert.DoesNotContain("debugging", st, StringComparison.OrdinalIgnoreCase));
+        Assert.All(off.Steps[..^1], st => Assert.DoesNotContain("디버깅", st));
+        Assert.Equal(on.Cause, off.Cause);
+        Assert.Equal(on.ShortCause, off.ShortCause);
+    }
+
+    [Fact]
+    public void OtherProblemsAreNotAffectedByTheUsbLinkSetting()
+    {
+        foreach (var p in Enum.GetValues<PhoneLinkProblem>().Where(p => p is not (PhoneLinkProblem.None or PhoneLinkProblem.DongleNotConnected)))
+            Assert.Equal(GuidanceTable.For(p)!.Steps, GuidanceTable.For(p, usbLinkEnabled: false)!.Steps);
+    }
+
+    [Fact]
+    public void KoreanTextsHaveASpaceBeforeAParenthesis()
+    {
+        var d = new DirectoryInfo(AppContext.BaseDirectory);
+        while (d != null && !File.Exists(Path.Combine(d.FullName, "Directory.Build.props"))) d = d.Parent;
+        string resx = File.ReadAllText(Path.Combine(d!.FullName, "src", "Twinput.App", "Resources", "Strings.ko.resx"));
+        var bad = System.Text.RegularExpressions.Regex.Matches(resx, @"[가-힣]\([^)]*\)").Select(m => m.Value).ToList();
+        Assert.True(bad.Count == 0, "붙여 쓴 괄호: " + string.Join(" / ", bad));
+    }
 }
