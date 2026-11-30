@@ -57,6 +57,33 @@ public enum CompanionState
     Installed,
 }
 
+/// <summary>동글의 페어링 진행 단계.</summary>
+public enum PhonePairingStage
+{
+    /// <summary>동글이 없거나 페어링을 지원하지 않음.</summary>
+    Unsupported,
+    /// <summary>새 페어링을 거부하는 평소 상태.</summary>
+    Closed,
+    /// <summary>새 페어링을 받는 중 (폰에서 동글 이름을 고르기를 기다림).</summary>
+    Open,
+    /// <summary>폰이 페어링을 시작해 번호 입력을 기다림. <see cref="PhonePairing.Passkey"/> 가 있다.</summary>
+    WaitingForPasskey,
+    /// <summary>페어링 성공. 잠시 뒤 Closed 로 바뀐다.</summary>
+    Paired,
+    /// <summary>페어링 실패 (번호 틀림, 폰에서 취소). 잠시 뒤 Closed 로 바뀐다.</summary>
+    Failed,
+}
+
+/// <summary>
+/// 동글 페어링 상태 한 건. <paramref name="DeviceName"/> 은 폰의 블루투스 목록에 보이는 동글 이름(예: "Twinput-3F2A"),
+/// <paramref name="Passkey"/> 는 WaitingForPasskey 일 때의 6자리 번호, <paramref name="ExpiresAt"/> 은 열린 페어링이 닫히는 시각(UTC),
+/// <paramref name="PairedPhones"/> 는 동글에 저장된 폰 수 (모르면 -1).
+/// </summary>
+public sealed record PhonePairing(PhonePairingStage Stage, string? DeviceName, string? Passkey, DateTimeOffset? ExpiresAt, int PairedPhones)
+{
+    public static readonly PhonePairing Unsupported = new(PhonePairingStage.Unsupported, null, null, null, -1);
+}
+
 /// <summary>앱이 사용자 요청으로 엔진에 맡길 수 있는 자동 조치.</summary>
 public enum PhoneLinkFix
 {

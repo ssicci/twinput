@@ -100,6 +100,31 @@ public interface IPhoneLink : IAsyncDisposable
     bool UsbLinkEnabled { get => true; set { } }
 
     /// <summary>
+    /// 동글의 새 폰 페어링 상태. 동글이 없거나 페어링을 지원하지 않는 구현은 <see cref="PhonePairing.Unsupported"/>.
+    /// 값이 바뀌면 <see cref="PairingChanged"/> 가 발생한다.
+    /// </summary>
+    PhonePairing Pairing => PhonePairing.Unsupported;
+
+    event Action<PhonePairing>? PairingChanged { add { } remove { } }
+
+    /// <summary>
+    /// 동글이 <paramref name="duration"/> 동안 새 폰의 페어링을 받게 한다 (평소에는 거부한다).
+    /// 폰이 페어링을 시작하면 동글이 만든 6자리 번호가 <see cref="PhonePairing.Passkey"/> 로 오고, 앱은 이를 PC 화면에 보여 준다.
+    /// 사용자는 폰에 그 번호를 입력한다. 페어링이 끝나거나 시간이 지나면 다시 거부 상태가 된다.
+    /// 시작했으면 true, 동글이 없거나 지원하지 않으면 false. UI 스레드에서 await 한다.
+    /// </summary>
+    Task<bool> OpenPairingAsync(TimeSpan duration) => Task.FromResult(false);
+
+    /// <summary>열어 둔 페어링을 바로 닫는다. 열려 있지 않으면 아무것도 하지 않는다.</summary>
+    void ClosePairing() { }
+
+    /// <summary>
+    /// 동글에 저장된 폰 페어링을 모두 지운다 (동글을 다른 사람에게 줄 때). 지웠으면 true.
+    /// 지운 폰은 폰의 블루투스 설정에서도 직접 삭제해야 다시 페어링할 수 있다.
+    /// </summary>
+    Task<bool> ForgetPairedPhonesAsync() => Task.FromResult(false);
+
+    /// <summary>
     /// 폰 감시와 연결을 시작한다. 폰이 없어도 실패하지 않고, 연결·끊김·재연결을
     /// StateChanged 로 알리며 Dispose 될 때까지 계속 동작한다.
     /// </summary>
