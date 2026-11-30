@@ -45,6 +45,7 @@ internal static class Cli
             string arg = a.Length > 1 ? a[1] : "";
             Console.WriteLine($"> {step}");
             var watch = System.Diagnostics.Stopwatch.StartNew();
+            using var budget = Budget.Start(Budget.ToolLimit, ct); // same 5 s limit as a tool call
             try
             {
                 PhoneResult? r = a[0] switch
@@ -54,6 +55,7 @@ internal static class Cli
                     "elements" => await phone.ScreenAsync(display, false, true, ct),
                     "tap" when arg.Split(' ') is [var n] => await phone.TapAsync(int.Parse(n), null, null, display, false, ct),
                     "tap" when arg.Split(' ') is [var x, var y] => await phone.TapAsync(null, double.Parse(x), double.Parse(y), display, false, ct),
+                    "lpress" when arg.Split(' ') is [var x, var y] => await phone.LongPressAsync(null, double.Parse(x), double.Parse(y), 800, display, false, ct),
                     "key" => await phone.KeyAsync(arg, 1, display, false, ct),
                     "back" => await phone.KeyAsync("back", 1, display, false, ct),
                     "type" => await phone.TypeAsync(arg.Replace(" --submit", ""), arg.EndsWith("--submit"), null, display, false, ct),
@@ -77,7 +79,6 @@ internal static class Cli
             catch (PhoneException e)
             {
                 Console.WriteLine("ERROR: " + e.Message);
-                return 1;
             }
             Console.WriteLine($"({watch.ElapsedMilliseconds} ms)");
         }

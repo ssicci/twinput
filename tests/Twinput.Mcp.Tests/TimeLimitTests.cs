@@ -1,0 +1,133 @@
+using System.Diagnostics;
+using ModelContextProtocol.Protocol;
+
+namespace Twinput.Mcp.Tests;
+
+/// <summary>
+/// Regression tests for "tool calls hang": with a long-press menu open, `uiautomator dump` waited about 11 s for an
+/// idle screen (twice, with a retry), so one call took over 20 s. A fake adb.exe (a batch file) answers the phone-state
+/// query instantly but hangs 30 s on `uiautomator dump`, exactly where the real phone hung. Every tool must still
+/// answer within the 5 s budget, say what timed out, and leave no adb process behind.
+/// These tests change process environment variables, so they live in one class (xUnit runs a class sequentially).
+/// </summary>
+public sealed class TimeLimitTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "twinput-mcp-fake-" + Guid.NewGuid().ToString("N")[..8]);
+
+    // %3 is the adb command after "-s <serial>", %4 its quoted argument.
+    private const string FakeAdb = """
+        @echo off
+        if "%~1"=="devices" (
+          echo List of devices attached
+          echo FAKE0001	device
+          exit /b 0
+        )
+        if "%~1"=="kill-server" exit /b 0
+        if "%~3"=="exec-out" goto execout
+        if "%~3"=="shell" goto shell
+        exit /b 0
+        :execout
+        echo %4 | findstr /c:"uiautomator" >nul && (ping -n 30 127.0.0.1 >nul & exit /b 0)
+        echo not a png
+        exit /b 0
+        :shell
+        echo %4 | findstr /c:"pkill" >nul && exit /b 0
+        echo   mWakefulness=Awake
+        echo     mCurrentOrientation=0
+        echo       Viewport INTERNAL: displayId=0, uniqueId=local:1, port=1, orientation=0, logicalFrame=[0, 0, 1080, 2400], isActive=[1]
+        echo Display #0 activities:
+        echo     topResumedActivity=ActivityRecord{1 u0 com.example/.Main t5}
+        echo   mTopFocusedDisplayId=0
+        if defined FAKE_LOCKED (echo     isKeyguardShowing=true) else (echo     isKeyguardShowing=false)
+        exit /b 0
+        """;
+
+    public TimeLimitTests()
+    {
+        Directory.CreateDirectory(_dir);
+        string adb = Path.Combine(_dir, "adb.cmd");
+        File.WriteAllText(adb, FakeAdb.Replace("\n", "\r\n"));
+        string config = Path.Combine(_dir, "twinput-mcp.json");
+        File.WriteAllText(config, """{ "defaultDisplay": "main" }""");
+        Environment.SetEnvironmentVariable("TWINPUT_ADB", adb);
+        Environment.SetEnvironmentVariable("TWINPUT_MCP_CONFIG", config);
+        Environment.SetEnvironmentVariable("FAKE_LOCKED", null);
+    }
+
+    public void Dispose()
+    {
+        Environment.SetEnvironmentVariable("TWINPUT_ADB", null);
+        Environment.SetEnvironmentVariable("TWINPUT_MCP_CONFIG", null);
+        Environment.SetEnvironmentVariable("FAKE_LOCKED", null);
+        try { Directory.Delete(_dir, true); } catch { }
+    }
+
+    private static string Text(CallToolResult r) => string.Concat(r.Content.OfType<TextContentBlock>().Select(c => c.Text));
+
+    private static async Task<(CallToolResult Result, TimeSpan Took)> Timed(Func<Task<CallToolResult>> call)
+    {
+        var sw = Stopwatch.StartNew();
+        var r = await call();
+        return (r, sw.Elapsed);
+    }
+
+    [Fact]
+    public async Task Screen_answers_within_budget_when_uiautomator_hangs()
+    {
+        await using var phone = new PhoneSession();
+        var tools = new PhoneTools(phone);
+        var (r, took) = await Timed(() => tools.PhoneScreen(display: "main", image: false));
+        Assert.True(took < TimeSpan.FromSeconds(5.5), $"took {took.TotalSeconds:F1} s");
+        Assert.NotEqual(true, r.IsError);
+        Assert.Contains("element list timed out", Text(r));
+        Assert.Contains("Foreground app: com.example", Text(r)); // what it had by then
+    }
+
+    [Fact]
+    public async Task Action_after_hang_answers_within_budget_too()
+    {
+        await using var phone = new PhoneSession();
+        var tools = new PhoneTools(phone);
+        var (first, took1) = await Timed(() => tools.PhoneTap(x: 100, y: 100, display: "main"));
+        var (second, took2) = await Timed(() => tools.PhoneScreen(display: "main", image: false));
+        Assert.True(took1 < TimeSpan.FromSeconds(5.5), $"tap took {took1.TotalSeconds:F1} s");
+        Assert.True(took2 < TimeSpan.FromSeconds(5.5), $"screen after tap took {took2.TotalSeconds:F1} s");
+        Assert.Contains("Tapped", Text(first));
+        Assert.Contains("timed out", Text(second));
+    }
+
+    [Fact]
+    public async Task Locked_phone_refuses_actions_and_says_so()
+    {
+        Environment.SetEnvironmentVariable("FAKE_LOCKED", "1");
+        await using var phone = new PhoneSession();
+        var tools = new PhoneTools(phone);
+        var r = await tools.PhoneOpenSettings("battery", display: "main");
+        Assert.True(r.IsError);
+        Assert.Contains("locked", Text(r));
+        Assert.Contains("must unlock", Text(r));
+        var wake = await tools.PhoneKey("wake", display: "main"); // waking the screen stays allowed
+        Assert.Contains("Pressed wake", Text(wake));
+    }
+
+    [Fact]
+    public async Task Hanging_adb_call_is_killed_at_its_limit()
+    {
+        var adb = new Adb(Path.Combine(_dir, "adb.cmd"));
+        var sw = Stopwatch.StartNew();
+        await Assert.ThrowsAsync<StepTimeoutException>(() =>
+            adb.RunAsync(["exec-out", "uiautomator dump /dev/tty"], default, 1, "uiautomator dump"));
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), $"took {sw.Elapsed.TotalSeconds:F1} s");
+    }
+
+    [Fact]
+    public void Budget_caps_steps_and_runs_out()
+    {
+        using var b = Budget.Start(TimeSpan.FromMilliseconds(300), default);
+        Assert.True(Budget.Cap(TimeSpan.FromSeconds(10)) <= TimeSpan.FromMilliseconds(300));
+        Assert.Equal(TimeSpan.Zero, Budget.Cap(TimeSpan.FromSeconds(1), reserve: TimeSpan.FromSeconds(1)));
+        Thread.Sleep(350);
+        Assert.False(Budget.Has(TimeSpan.FromMilliseconds(1)));
+        Assert.True(b.Token.IsCancellationRequested);
+    }
+}

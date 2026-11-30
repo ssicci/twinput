@@ -68,7 +68,7 @@ Most tools take `display` (`"virtual"`, the default, or `"main"`). Actions also 
 | `phone_list_apps` | List launchable apps (label and package). |
 | `phone_status` | Connection, model, Android version, battery, screen state, the app on your screen and on the hidden screen. |
 
-Every action waits for the screen to settle and returns the new element list, so the assistant rarely needs a separate look. The server's instructions tell it to read the element list first and ask for an image only when the list is not enough. All coordinates are in screenshot pixels, and element centers in the list use the same pixels.
+Every action waits for the screen to settle and returns the new element list, so the assistant rarely needs a separate look. If the list is identical to the one before the action, the result says the screen did not change, and the assistant is told not to repeat the action but to tell you what happened. The server's instructions tell it to read the element list first and ask for an image only when the list is not enough. All coordinates are in screenshot pixels, and element centers in the list use the same pixels.
 
 ## How it works
 
@@ -95,11 +95,24 @@ The display is phone-sized (at most 1080x2160) and never larger than your main s
 - **Protected screens.** An app that blocks screen capture (FLAG_SECURE) gives a black screenshot, and the server says so. A brief black frame while a screen is changing is retried first. Such apps may also refuse to show content on the hidden screen.
 - The server talks to the phone only over the local USB adb connection. Screenshots go to whatever AI service your assistant uses, so don't use it on screens you would not share.
 
+## Five-second answers
+
+The phone reacts to almost everything within 5 seconds, so **every tool call answers within 5 seconds**. The call returns whatever it has by then, and says what did not fit:
+
+- Every adb command and every wait inside a call gets only what is left of those 5 seconds. A command that runs out is killed, together with its child processes.
+- The element list is the slow part. `uiautomator dump` first waits for the screen to stop changing; while a long-press menu, an animation or a video keeps it busy, it would wait about 11 seconds. The server cuts it off and stops the leftover process on the phone. It then sends a screenshot instead, with a note such as "element list timed out after 3.6 s: the screen did not settle".
+- If a call somehow runs past the limit anyway, the server answers with a timeout message and cleans up in the background.
+- The AI display and the app list take a few seconds to start the first time. They start in the background, and a call that comes too early says "starting, call again".
+
+## Locked phone
+
+When the lock screen is showing or the phone screen is off, every action is refused with: "The phone is locked (or its screen is off). The user must unlock it; do not try to unlock it yourself, and do not report the action as done." `phone_status` and `phone_screen` report the same state, and the server instructions tell the assistant to stop and ask you. Waking the screen (`phone_key wake`) and the volume keys stay allowed.
+
 ## Limits
 
 - **Focus is shared.** Android keeps one input focus for all displays, and uiautomator reads only the focused window. Before reading the hidden screen, the server sends a touch-down followed by a cancel to its center. That moves focus to it without clicking anything. If you are typing on the phone at that moment, your keyboard may close until you tap your field again. The server also checks that the element list it got belongs to the right screen, and says so when it does not.
 - **The "copied" message appears on your screen.** Pasting non-ASCII text makes the phone show a short "copied" toast on your screen, even when the paste happens on the hidden screen. scrcpy-server sets the clipboard through the normal clipboard service and offers no way to suppress it. ASCII text avoids it.
-- **Speed.** Each action takes about 3-4 s on the test phone. Most of that is `uiautomator dump` itself (about 2.2 s: it starts a Java process and waits for the screen to go idle). Asking for an image adds about 0.5 s.
+- **Speed.** Each action takes about 3-4 s on the test phone. Most of that is `uiautomator dump` itself (about 2.2 s even on a still screen: it starts a Java process and waits for the screen to go idle). Asking for an image adds about 0.5 s.
 - **Main screen.** With `display: "main"`, a two-pane layout (for example Settings on an unfolded foldable) lists only the focused pane. While a video or animation keeps your screen busy, the element list can be unavailable; the screenshot still works, and the server says why.
 - **What gets closed.** Apps on the hidden screen are closed when the server stops. `phone_show_to_user` first tries to move the app with its current page (`am display move-stack`); when that is refused, it starts the app fresh on your screen.
 - **Not for the assistant.** A locked phone with a PIN or pattern must be unlocked by you.

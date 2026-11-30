@@ -4,13 +4,23 @@ using System.Text;
 namespace Twinput.Mcp;
 
 /// <summary>Thrown for conditions the model should see as a plain error message (no device, several devices, ...).</summary>
-internal sealed class PhoneException(string message) : Exception(message);
+internal class PhoneException(string message) : Exception(message);
 
-/// <summary>Runs adb.exe. Finds a single authorized device and pins every command to it with -s.</summary>
+/// <summary>
+/// Runs adb.exe. Finds a single authorized device and pins every command to it with -s.
+/// Every call has a hard time limit that also covers reading the output, and is further capped by the tool budget
+/// (<see cref="Budget"/>). When the limit or the caller's cancellation hits, the adb process tree is killed.
+/// </summary>
 internal sealed class Adb
 {
     public string AdbPath { get; }
     private string? _serial;
+    private DateTime _serialCheckedUtc;
+
+    /// <summary>How long a confirmed device is trusted before `adb devices` runs again.</summary>
+    public static readonly TimeSpan SerialCacheTime = TimeSpan.FromSeconds(10);
+
+    public static readonly bool Trace = Environment.GetEnvironmentVariable("TWINPUT_MCP_TRACE") == "1";
 
     public Adb(string adbPath) => AdbPath = adbPath;
 
@@ -40,67 +50,64 @@ internal sealed class Adb
         return null;
     }
 
+    /// <summary>Forget the device so the next call runs `adb devices` again (after an adb error).</summary>
+    public void Invalidate() => _serial = null;
+
     /// <summary>
     /// The device to use: ANDROID_SERIAL if set (adb's own variable), otherwise the only authorized device.
-    /// Re-checked when the remembered device is gone.
+    /// The answer is reused for <see cref="SerialCacheTime"/>; a failing command clears it.
     /// </summary>
     public async Task<string> SerialAsync(CancellationToken ct)
     {
-        var (code, output) = await RunRawAsync(["devices"], TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+        if (_serial != null && DateTime.UtcNow - _serialCheckedUtc < SerialCacheTime) return _serial;
+        var (code, output) = await RunRawAsync(["devices"], TimeSpan.FromSeconds(3), ct).ConfigureAwait(false);
         if (code != 0) throw new PhoneException("adb failed: " + output.Trim());
         var (ready, other) = PhoneParsers.ParseDevices(output);
+        string serial;
         if (Environment.GetEnvironmentVariable("ANDROID_SERIAL") is { Length: > 0 } pinned)
         {
             if (!ready.Contains(pinned)) throw new PhoneException("The phone named by ANDROID_SERIAL is not connected and authorized.");
-            return _serial = pinned;
+            serial = pinned;
         }
-        if (_serial != null && ready.Contains(_serial)) return _serial;
-        if (ready.Count == 1) return _serial = ready[0];
-        if (ready.Count > 1)
+        else if (_serial != null && ready.Contains(_serial)) serial = _serial;
+        else if (ready.Count == 1) serial = ready[0];
+        else if (ready.Count > 1)
             throw new PhoneException($"{ready.Count} phones are connected. Unplug the others, or set ANDROID_SERIAL for this MCP server.");
-        if (other.Contains("unauthorized"))
+        else if (other.Contains("unauthorized"))
             throw new PhoneException("The phone is connected but USB debugging is not authorized yet. Ask the user to allow it on the phone.");
-        if (other.Count > 0)
+        else if (other.Count > 0)
             throw new PhoneException($"The phone is connected but its adb state is '{other[0]}'.");
-        throw new PhoneException("No phone found. Ask the user to connect the phone by USB with USB debugging on.");
+        else
+            throw new PhoneException("No phone found. Ask the user to connect the phone by USB with USB debugging on.");
+        _serialCheckedUtc = DateTime.UtcNow;
+        return _serial = serial;
     }
 
     /// <summary>adb -s serial args… as text.</summary>
-    public async Task<string> RunAsync(IEnumerable<string> args, CancellationToken ct, double timeoutSeconds = 20)
+    public async Task<string> RunAsync(IEnumerable<string> args, CancellationToken ct, double timeoutSeconds = 5, string? step = null)
     {
         string serial = await SerialAsync(ct).ConfigureAwait(false);
-        var (code, output) = await RunRawAsync(["-s", serial, .. args], TimeSpan.FromSeconds(timeoutSeconds), ct).ConfigureAwait(false);
+        var list = args.ToList();
+        var (code, output) = await RunRawAsync(["-s", serial, .. list], TimeSpan.FromSeconds(timeoutSeconds), ct, step).ConfigureAwait(false);
         if (code != 0 && output.Contains("error:", StringComparison.Ordinal))
+        {
+            Invalidate();
             throw new PhoneException("adb error: " + output.Trim());
+        }
         return output;
     }
 
     /// <summary>adb -s serial shell "command" as text.</summary>
-    public Task<string> ShellAsync(string command, CancellationToken ct, double timeoutSeconds = 20)
-        => RunAsync(["shell", command], ct, timeoutSeconds);
+    public Task<string> ShellAsync(string command, CancellationToken ct, double timeoutSeconds = 5, string? step = null)
+        => RunAsync(["shell", command], ct, timeoutSeconds, step);
 
-    /// <summary>adb -s serial exec-out args… as raw bytes (screencap).</summary>
-    public async Task<byte[]> ExecOutBytesAsync(string command, CancellationToken ct, double timeoutSeconds = 20)
+    /// <summary>adb -s serial exec-out command as raw bytes (screencap).</summary>
+    public async Task<byte[]> ExecOutBytesAsync(string command, CancellationToken ct, double timeoutSeconds = 5, string? step = null)
     {
         string serial = await SerialAsync(ct).ConfigureAwait(false);
-        var psi = NewStartInfo(["-s", serial, "exec-out", command]);
-        using var p = Process.Start(psi) ?? throw new PhoneException("could not start adb");
-        using var ms = new MemoryStream();
-        var stderr = p.StandardError.ReadToEndAsync(ct);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
-        try
-        {
-            await p.StandardOutput.BaseStream.CopyToAsync(ms, timeout.Token).ConfigureAwait(false);
-            await p.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            TryKill(p);
-            throw new PhoneException($"adb {command} timed out");
-        }
-        if (p.ExitCode != 0) throw new PhoneException($"adb {command} failed: {(await stderr.ConfigureAwait(false)).Trim()}");
-        return ms.ToArray();
+        var (code, stdout, stderr) = await ExecAsync(["-s", serial, "exec-out", command], TimeSpan.FromSeconds(timeoutSeconds), ct, step ?? command).ConfigureAwait(false);
+        if (code != 0) throw new PhoneException($"adb {command} failed: {stderr.Trim()}");
+        return stdout;
     }
 
     /// <summary>Starts a long-running adb command (the scrcpy server). Output lines go to <paramref name="onLine"/>.</summary>
@@ -115,20 +122,49 @@ internal sealed class Adb
         return p;
     }
 
-    public async Task<(int Code, string Output)> RunRawAsync(IEnumerable<string> args, TimeSpan timeout, CancellationToken ct)
+    /// <summary>adb args… → exit code and stdout+stderr text.</summary>
+    public async Task<(int Code, string Output)> RunRawAsync(IEnumerable<string> args, TimeSpan timeout, CancellationToken ct, string? step = null)
     {
+        var list = args.ToList();
+        string name = step ?? string.Join(' ', list.Count > 2 && list[0] == "-s" ? list.Skip(2) : list); // no serial in logs
+        var (code, stdout, stderr) = await ExecAsync(list, timeout, ct, name).ConfigureAwait(false);
+        return (code, Encoding.UTF8.GetString(stdout) + stderr);
+    }
+
+    /// <summary>
+    /// The one place adb runs. The time limit is the smaller of <paramref name="timeout"/> and the tool budget, and it
+    /// covers starting, reading all output and exiting (adb can leave its output open, e.g. when it starts its server).
+    /// On expiry the process tree is killed and <see cref="StepTimeoutException"/> is thrown.
+    /// </summary>
+    private async Task<(int Code, byte[] Stdout, string Stderr)> ExecAsync(List<string> args, TimeSpan timeout, CancellationToken ct, string step)
+    {
+        var limit = Budget.Cap(timeout);
+        if (limit < TimeSpan.FromMilliseconds(50)) throw new StepTimeoutException(step, TimeSpan.Zero);
+        var sw = Stopwatch.StartNew();
         using var p = Process.Start(NewStartInfo(args)) ?? throw new PhoneException("could not start adb at " + AdbPath);
-        var stdout = p.StandardOutput.ReadToEndAsync(ct);
-        var stderr = p.StandardError.ReadToEndAsync(ct);
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(timeout);
-        try { await p.WaitForExitAsync(cts.Token).ConfigureAwait(false); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        var token = Budget.Link(ct, out var owned);
+        using var _ = owned;
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
+        cts.CancelAfter(limit);
+        try
+        {
+            using var ms = new MemoryStream();
+            var stderr = p.StandardError.ReadToEndAsync(cts.Token);
+            await p.StandardOutput.BaseStream.CopyToAsync(ms, cts.Token).ConfigureAwait(false);
+            string err = await stderr.ConfigureAwait(false);
+            await p.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+            return (p.ExitCode, ms.ToArray(), err);
+        }
+        catch (OperationCanceledException)
         {
             TryKill(p);
-            throw new PhoneException($"adb {string.Join(' ', args.Take(4))} timed out after {timeout.TotalSeconds:F0} s");
+            if (ct.IsCancellationRequested) throw;
+            throw new StepTimeoutException(step, limit);
         }
-        return (p.ExitCode, await stdout.ConfigureAwait(false) + await stderr.ConfigureAwait(false));
+        finally
+        {
+            if (Trace) Console.Error.WriteLine($"[trace] {sw.ElapsedMilliseconds,6} ms  {step}");
+        }
     }
 
     private ProcessStartInfo NewStartInfo(IEnumerable<string> args)

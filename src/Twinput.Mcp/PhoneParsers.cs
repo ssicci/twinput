@@ -149,12 +149,23 @@ internal static partial class PhoneParsers
         return result;
     }
 
+    /// <summary>`dumpsys window` → whether the lock screen (keyguard) is showing (isKeyguardShowing=true|false).</summary>
+    public static bool? ParseKeyguardShowing(string dumpsysWindow)
+    {
+        var m = Regex.Match(dumpsysWindow, @"isKeyguardShowing=(true|false)");
+        return m.Success ? m.Groups[1].Value == "true" : null;
+    }
+
     /// <summary>`dumpsys window` → the display that currently has input focus (mTopFocusedDisplayId).</summary>
     public static int? ParseTopFocusedDisplay(string dumpsysWindow)
     {
         var m = Regex.Match(dumpsysWindow, @"mTopFocusedDisplayId=(-?\d+)");
         return m.Success ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : null;
     }
+
+    /// <summary>"com.kakao.talk"-style input (dots, no spaces) is taken as a package name, so no app list is needed.</summary>
+    public static bool LooksLikePackage(string s)
+        => Regex.IsMatch(s.Trim(), @"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$");
 
     /// <summary>`cmd package resolve-activity --brief …` → "package/.Activity" (the last line with a slash), or null.</summary>
     public static string? ParseResolvedActivity(string output)

@@ -16,7 +16,11 @@ internal sealed record Target(bool Virtual, int DisplayId, string? CaptureId)
 /// <summary>What the last look at a display saw; taps by number and screenshot coordinates refer to it.</summary>
 internal sealed record ScreenState(int DeviceWidth, int DeviceHeight, double Scale, List<UiNode> Items, string? Package);
 
-/// <summary>All phone operations behind the MCP tools (one instance per server process).</summary>
+/// <summary>
+/// All phone operations behind the MCP tools (one instance per server process). Every public operation runs inside
+/// the caller's 5-second <see cref="Budget"/>: each step is capped by what is left, and when a step runs out the
+/// result carries what was gathered so far plus a note saying what timed out.
+/// </summary>
 public sealed class PhoneSession : IAsyncDisposable
 {
     public McpConfig Config { get; }
@@ -30,8 +34,11 @@ public sealed class PhoneSession : IAsyncDisposable
     private string _current;
     private readonly Dictionary<bool, ScreenState> _screens = [];
     private List<AppEntry>? _apps;
+    private Task<List<AppEntry>>? _appsLoading;
+    private Task? _uiautomatorCleanup;
 
-    private const string TopsCommand = "dumpsys activity activities | grep -E 'Display #|topResumedActivity'";
+    /// <summary>Time kept back at the end of a budget to put the answer together.</summary>
+    private static readonly TimeSpan Reserve = TimeSpan.FromMilliseconds(150);
 
     public PhoneSession()
     {
@@ -44,14 +51,25 @@ public sealed class PhoneSession : IAsyncDisposable
 
     public static void Log(string message) => Console.Error.WriteLine($"[twinput-mcp {DateTime.Now:HH:mm:ss}] {message}");
 
+    /// <summary>One operation at a time; waiting for the previous one is part of the budget.</summary>
     private async Task<T> Locked<T>(Func<Task<T>> body, CancellationToken ct)
     {
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        var wait = Budget.Cap(TimeSpan.FromSeconds(5), Reserve);
+        if (!await _gate.WaitAsync(wait, ct).ConfigureAwait(false))
+            throw new PhoneException("The previous phone command has not finished yet; try again in a moment.");
         try { return await body().ConfigureAwait(false); }
         finally { _gate.Release(); }
     }
 
-    // ---------------- display targets ----------------
+    // ---------------- phone state and display targets ----------------
+
+    private async Task<PhoneState> StateAsync(CancellationToken ct)
+        => PhoneState.Parse(await _adb.ShellAsync(PhoneState.Command, ct, 3, "phone state").ConfigureAwait(false));
+
+    private static void RequireUnlocked(PhoneState s)
+    {
+        if (s.Locked) throw new PhoneException(PhoneState.LockedMessage);
+    }
 
     private string Mode(string? display)
     {
@@ -64,57 +82,63 @@ public sealed class PhoneSession : IAsyncDisposable
         };
     }
 
-    private async Task<Target> TargetAsync(string? display, CancellationToken ct)
+    /// <summary>Waits for a background start only as long as the budget allows.</summary>
+    private static async Task WaitStartAsync(Task start, string what, CancellationToken ct)
+    {
+        var limit = Budget.Cap(TimeSpan.FromSeconds(5), TimeSpan.FromMilliseconds(500));
+        try { await start.WaitAsync(limit, ct).ConfigureAwait(false); }
+        catch (TimeoutException)
+        {
+            throw new PhoneException($"{what} is starting (the first start takes a few seconds). Call the tool again.");
+        }
+        catch (Exception e) when (e is not OperationCanceledException and not PhoneException)
+        {
+            throw new PhoneException($"{what} could not start: {e.Message}");
+        }
+    }
+
+    private async Task<Target> TargetAsync(string? display, PhoneState state, CancellationToken ct)
     {
         string mode = Mode(display);
         _current = mode;
-        if (mode == "main")
-        {
-            string? id = PhoneParsers.ParseActiveDisplayId(await _adb.ShellAsync("dumpsys input | grep 'Viewport INTERNAL'", ct).ConfigureAwait(false));
-            return new Target(false, 0, id);
-        }
+        if (mode == "main") return new Target(false, 0, state.MainCaptureId);
 
         if (_serverPath == null) throw new PhoneException("scrcpy-server was not found next to the server, so the AI display is unavailable. Use display \"main\".");
         if (_virtual == null)
         {
-            var main = PhoneParsers.ParseMainSize(await _adb.ShellAsync("dumpsys input | grep 'Viewport INTERNAL'", ct).ConfigureAwait(false)) ?? (1080, 2160);
+            var main = state.MainSize ?? (1080, 2160);
             var (w, h) = PhoneParsers.VirtualDisplaySize(main.W, main.H, Config.VirtualDisplayMaxWidth, Config.VirtualDisplayMaxHeight);
             _virtual = new ScrcpyChannel(_adb, _serverPath, Log, (w, h, Config.VirtualDisplayDpi));
         }
-        int displayId = await _virtual.EnsureAsync(ct).ConfigureAwait(false);
+        await WaitStartAsync(_virtual.StartInBackground(), "The AI display", ct).ConfigureAwait(false);
+        int displayId = _virtual.DisplayId ?? throw new PhoneException("The AI display is not available; call the tool again.");
         if (_virtualCaptureFor != displayId)
         {
-            _virtualCaptureId = await FindVirtualCaptureIdAsync(ct).ConfigureAwait(false);
+            var ids = PhoneParsers.ParseScrcpyVirtualDisplays(await _adb.ShellAsync("dumpsys SurfaceFlinger --display-id", ct, 2, "find AI display for screencap").ConfigureAwait(false));
+            if (ids.Count == 0) throw new PhoneException("The AI display exists but screencap cannot see it yet; call the tool again.");
+            _virtualCaptureId = ids[^1]; // with several scrcpy displays, the newest is listed last
             _virtualCaptureFor = displayId;
             _screens.Remove(true);
         }
         return new Target(true, displayId, _virtualCaptureId);
     }
 
-    /// <summary>
-    /// screencap wants the SurfaceFlinger id, not the logical display id. scrcpy names its virtual display "scrcpy";
-    /// with several (another MCP server running), the newest one is the last listed.
-    /// </summary>
-    private async Task<string> FindVirtualCaptureIdAsync(CancellationToken ct)
-    {
-        for (int attempt = 0; attempt < 10; attempt++)
-        {
-            var ids = PhoneParsers.ParseScrcpyVirtualDisplays(await _adb.ShellAsync("dumpsys SurfaceFlinger --display-id", ct).ConfigureAwait(false));
-            if (ids.Count > 0) return ids[^1];
-            await Task.Delay(200, ct).ConfigureAwait(false);
-        }
-        throw new PhoneException("the AI display exists but screencap cannot find it");
-    }
-
-    private ScrcpyChannel TextChannel(Target t)
+    private async Task<ScrcpyChannel> TextChannelAsync(Target t, CancellationToken ct)
     {
         if (t.Virtual) return _virtual!;
         if (_serverPath == null) throw new PhoneException("scrcpy-server was not found, so text cannot be typed.");
-        return _mainText ??= new ScrcpyChannel(_adb, _serverPath, Log, null);
+        _mainText ??= new ScrcpyChannel(_adb, _serverPath, Log, null);
+        await WaitStartAsync(_mainText.StartInBackground(), "Text input", ct).ConfigureAwait(false);
+        return _mainText;
     }
 
-    private async Task<Dictionary<int, (string Package, int TaskId)>> TopsAsync(CancellationToken ct)
-        => PhoneParsers.ParseTopActivities(await _adb.ShellAsync(TopsCommand, ct).ConfigureAwait(false));
+    private (int W, int H) SizeOf(Target t, PhoneState state)
+    {
+        if (t.Virtual && _virtual?.Size is { } v) return v;
+        if (state.MainSize is { } m) return m;
+        if (_screens.TryGetValue(t.Virtual, out var s)) return (s.DeviceWidth, s.DeviceHeight);
+        return (1080, 2160);
+    }
 
     // ---------------- looking ----------------
 
@@ -124,100 +148,103 @@ public sealed class PhoneSession : IAsyncDisposable
         for (int attempt = 0; attempt < 3; attempt++)
         {
             byte[] png = PhoneParsers.TrimToPng(await _adb.ExecOutBytesAsync(
-                t.CaptureId != null ? $"screencap -d {t.CaptureId} -p" : "screencap -p", ct).ConfigureAwait(false));
+                t.CaptureId != null ? $"screencap -d {t.CaptureId} -p" : "screencap -p", ct, 3, "screencap").ConfigureAwait(false));
             shot = ScreenImage.FromPng(png, Config.ScreenshotMaxSide, Config.ScreenshotQuality);
-            // A black frame while switching screens is common; FLAG_SECURE content stays black.
-            if (shot.BlackFraction <= 0.98 || (!t.Virtual && !screenOn)) break;
-            await Task.Delay(400, ct).ConfigureAwait(false);
+            // A black frame while a screen is switching is retried while there is time; FLAG_SECURE stays black.
+            if (shot.BlackFraction <= 0.98 || (!t.Virtual && !screenOn) || !Budget.Has(TimeSpan.FromMilliseconds(1200))) break;
+            await Budget.Delay(300, ct).ConfigureAwait(false);
         }
         return shot!;
     }
 
-    /// <summary>Waits until two screenshots in a row look the same (max ~2.5 s), so results show the new screen.</summary>
-    private async Task<Screenshot> SettleAsync(Target t, CancellationToken ct)
+    /// <summary>
+    /// uiautomator dumps only the window with input focus, and Android keeps one focused display. When focus is on the
+    /// other display, a touch DOWN followed by CANCEL at the center of the target display moves focus there without a
+    /// click (a cancelled touch never triggers anything).
+    /// </summary>
+    private async Task FocusAsync(Target t, PhoneState state, int w, int h, CancellationToken ct)
     {
-        await Task.Delay(250, ct).ConfigureAwait(false);
-        var shot = await CaptureAsync(t, true, ct).ConfigureAwait(false);
-        var started = DateTime.UtcNow;
-        while (DateTime.UtcNow - started < TimeSpan.FromSeconds(2.5))
-        {
-            await Task.Delay(150, ct).ConfigureAwait(false);
-            var next = await CaptureAsync(t, true, ct).ConfigureAwait(false);
-            bool stable = ScreenImage.Difference(shot.Fingerprint, next.Fingerprint) < 0.01;
-            shot = next;
-            if (stable) break;
-        }
-        return shot;
+        if (state.FocusedDisplay == null || state.FocusedDisplay == t.DisplayId) return;
+        int x = w / 2, y = h / 2;
+        await _adb.ShellAsync($"{t.Input}motionevent DOWN {x} {y}; {t.Input}motionevent CANCEL {x} {y}", ct, 1, "move focus").ConfigureAwait(false);
+        await Budget.Delay(150, ct).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// uiautomator dumps only the window with input focus, and Android keeps one focused display. When focus is on the
-    /// other display, a touch DOWN followed by CANCEL at a corner of the target display moves focus there without a
-    /// click (a cancelled touch never triggers anything).
+    /// The element list, within what is left of the budget. uiautomator first waits for the screen to be idle; while
+    /// something keeps animating (a long-press menu, a video) it would wait about 11 s, so it is cut off and the phone-side
+    /// process is stopped so it cannot get in the way of the next dump.
     /// </summary>
-    private async Task FocusAsync(Target t, int w, int h, CancellationToken ct)
+    private async Task<(List<UiNode> Items, string? Problem)> ElementsAsync(Target t, PhoneState state, string? topPackage, int w, int h, TimeSpan keepForImage, CancellationToken ct)
     {
-        // The center lands on the app's window (a corner can be a status or task bar that takes no focus).
-        for (int attempt = 0; attempt < 2; attempt++)
+        if (_uiautomatorCleanup is { IsCompleted: false } cleanup)
+            try { await cleanup.WaitAsync(Budget.Cap(TimeSpan.FromSeconds(1)), ct).ConfigureAwait(false); } catch (TimeoutException) { }
+        if (!Budget.Has(TimeSpan.FromSeconds(1.2) + keepForImage))
+            return ([], "element list skipped: not enough time left in this call");
+        await FocusAsync(t, state, w, h, ct).ConfigureAwait(false);
+        string xml;
+        var limit = Budget.Cap(TimeSpan.FromSeconds(4.5), keepForImage + Reserve);
+        try
         {
-            int? focused = PhoneParsers.ParseTopFocusedDisplay(await _adb.ShellAsync("dumpsys window | grep -m1 mTopFocusedDisplayId", ct).ConfigureAwait(false));
-            if (focused == null || focused == t.DisplayId) return;
-            int x = w / 2, y = h / 2;
-            await _adb.ShellAsync($"{t.Input}motionevent DOWN {x} {y}; {t.Input}motionevent CANCEL {x} {y}", ct).ConfigureAwait(false);
-            await Task.Delay(200, ct).ConfigureAwait(false);
+            xml = await _adb.RunAsync(["exec-out", "uiautomator dump /dev/tty"], ct, limit.TotalSeconds, "uiautomator dump").ConfigureAwait(false);
         }
-    }
-
-    private async Task<(List<UiNode> Items, string? Error)> ElementsAsync(Target t, string? topPackage, int w, int h, CancellationToken ct)
-    {
-        await FocusAsync(t, w, h, ct).ConfigureAwait(false);
-        string? error = null;
-        for (int attempt = 0; attempt < 2; attempt++)
+        catch (StepTimeoutException)
         {
-            string xml = await _adb.RunAsync(["exec-out", "uiautomator dump /dev/tty"], ct, 30).ConfigureAwait(false);
-            if (xml.Contains("<hierarchy", StringComparison.Ordinal))
+            _uiautomatorCleanup = Budget.Unbudgeted(async () =>
             {
-                List<UiNode> nodes;
-                try { nodes = UiTree.Parse(xml); }
-                catch (Exception e) { return ([], "could not parse the element list: " + e.Message); }
-                // uiautomator dumps the window that has input focus, which may be on the other display.
-                if (UiTree.DumpIsOf(nodes, topPackage) == false)
-                {
-                    string other = nodes[0].Package;
-                    return ([], t.Virtual
-                        ? $"element list unavailable: input focus is on the user's screen ({other}). Tapping anything on the AI display moves focus back; until then use the screenshot."
-                        : $"element list unavailable: input focus is on the AI display ({other}). Use the screenshot, or wait for the user to touch the screen.");
-                }
-                return (UiTree.Interesting(nodes, w, h), null);
-            }
-            error = xml.Contains("idle state", StringComparison.Ordinal)
-                ? "element list unavailable: the phone never became idle (a video or animation is playing somewhere); use the screenshot"
-                : "element list unavailable: " + xml.Trim();
-            await Task.Delay(300, ct).ConfigureAwait(false);
+                try { await _adb.ShellAsync("pkill -f uiautomator", CancellationToken.None, 2, "stop uiautomator").ConfigureAwait(false); }
+                catch (Exception e) { Log("could not stop uiautomator: " + e.Message); }
+            });
+            return ([], $"element list timed out after {limit.TotalSeconds:F1} s: the screen did not settle (a menu, animation or video keeps it busy)");
         }
-        return ([], error);
+        if (!xml.Contains("<hierarchy", StringComparison.Ordinal))
+            return ([], xml.Contains("idle state", StringComparison.Ordinal)
+                ? "element list unavailable: the screen did not settle (a menu, animation or video keeps it busy)"
+                : "element list unavailable: " + xml.Trim());
+        List<UiNode> nodes;
+        try { nodes = UiTree.Parse(xml); }
+        catch (Exception e) { return ([], "could not parse the element list: " + e.Message); }
+        // uiautomator dumps the window that has input focus, which may be on the other display.
+        if (UiTree.DumpIsOf(nodes, topPackage) == false)
+            return ([], t.Virtual
+                ? $"element list unavailable: input focus stayed on the user's screen ({nodes[0].Package})"
+                : $"element list unavailable: input focus is on the AI display ({nodes[0].Package})");
+        return (UiTree.Interesting(nodes, w, h), null);
     }
 
-    private async Task<PhoneResult> ObserveAsync(Target t, bool includeImage, bool includeElements, bool settle, string? prefix, CancellationToken ct)
+    /// <summary>
+    /// Looks at a display within the remaining budget: phone state, element list, then a screenshot when asked for or
+    /// when there is no element list. Whatever did not fit is named in the result.
+    /// </summary>
+    private async Task<(PhoneResult Result, List<UiNode> Items)> ObserveAsync(Target t, PhoneState? knownState, bool includeImage, bool includeElements, string? prefix, CancellationToken ct)
     {
-        // uiautomator waits for the UI to go idle before dumping (about 2 s in total, mostly its own start-up), so after
-        // an action the element list already shows the settled screen. A screenshot is taken only when asked for, or to
-        // wait for the screen by comparing frames when there is no element list.
-        if (settle) await Task.Delay(300, ct).ConfigureAwait(false);
-        var awakeTask = _adb.ShellAsync("dumpsys power | grep -m1 mWakefulness=", ct);
-        var rotationTask = t.Virtual ? Task.FromResult("") : _adb.ShellAsync("dumpsys display | grep -m1 mCurrentOrientation", ct);
-        var (w, h) = await SizeAsync(t, ct).ConfigureAwait(false);
-        string? pkg = (await TopsAsync(ct).ConfigureAwait(false)).TryGetValue(t.DisplayId, out var top) ? top.Package : null;
-        var (items, uiError) = includeElements
-            ? await ElementsAsync(t, pkg, w, h, ct).ConfigureAwait(false)
-            : ([], null);
-        bool? awake = PhoneParsers.ParseAwake(await awakeTask.ConfigureAwait(false));
-        int? rotation = PhoneParsers.ParseRotation(await rotationTask.ConfigureAwait(false));
+        var notes = new List<string>();
+        var state = knownState;
+        if (state == null)
+        {
+            try { state = await StateAsync(ct).ConfigureAwait(false); }
+            catch (PhoneException e) { notes.Add(e.Message); state = PhoneState.Unknown; }
+        }
+        string? pkg = state.TopPackage(t.DisplayId);
+        var (w, h) = SizeOf(t, state);
+
+        List<UiNode> items = [];
+        string? uiProblem = null;
+        var imageTime = TimeSpan.FromMilliseconds(700);
+        if (includeElements)
+            (items, uiProblem) = await ElementsAsync(t, state, pkg, w, h, includeImage ? imageTime : TimeSpan.Zero, ct).ConfigureAwait(false);
+
         Screenshot? shot = null;
-        if (includeImage)
-            shot = settle && (uiError != null || !includeElements)
-                ? await SettleAsync(t, ct).ConfigureAwait(false)
-                : await CaptureAsync(t, awake != false, ct).ConfigureAwait(false);
+        bool wantImage = includeImage || (includeElements && uiProblem != null);
+        if (wantImage)
+        {
+            if (!Budget.Has(TimeSpan.FromMilliseconds(500) + Reserve)) notes.Add("screenshot skipped: not enough time left in this call");
+            else
+            {
+                try { shot = await CaptureAsync(t, state.Awake != false, ct).ConfigureAwait(false); }
+                catch (PhoneException e) { notes.Add("no screenshot: " + e.Message); }
+            }
+        }
         if (shot != null) (w, h) = (shot.DeviceWidth, shot.DeviceHeight);
         double scale = shot?.Scale ?? Scaling.ScaleFor(w, h, Config.ScreenshotMaxSide);
         var (iw, ih) = Scaling.ImageSize(w, h, scale);
@@ -228,18 +255,18 @@ public sealed class PhoneSession : IAsyncDisposable
         sb.Append(t.Virtual
             ? $"Display: AI screen (virtual display {t.DisplayId}, not shown to the user)\n"
             : "Display: main screen (what the user sees)\n");
+        if (state.Locked) sb.Append(PhoneState.LockedMessage).Append('\n');
         sb.Append("Foreground app: ").Append(pkg ?? "none (home or empty display)").Append('\n');
         sb.Append(CultureInfo.InvariantCulture, $"Screen: {w}x{h} px")
-          .Append(rotation is int r ? $", rotation {r * 90}°" : "")
-          .Append(awake == false ? ", phone screen OFF" : "").Append('\n');
-        sb.Append(CultureInfo.InvariantCulture, $"Screenshot pixels: {iw}x{ih} (all coordinates use these){(includeImage ? "" : "; image not included")}\n");
+          .Append(!t.Virtual && state.Rotation is int r ? $", rotation {r * 90}°" : "").Append('\n');
+        sb.Append(CultureInfo.InvariantCulture, $"Screenshot pixels: {iw}x{ih} (all coordinates use these){(shot != null ? "" : "; no image in this result")}\n");
         if (shot?.BlackFraction > 0.98)
-            sb.Append(!t.Virtual && awake == false
-                ? "The screenshot is black because the screen is off (phone_key wake).\n"
+            sb.Append(!t.Virtual && state.Awake == false
+                ? "The screenshot is black because the screen is off.\n"
                 : "The screenshot is black: the app probably blocks screen capture (FLAG_SECURE). Rely on the element list, or ask the user.\n");
         if (includeElements)
         {
-            if (uiError != null) sb.Append(uiError).Append('\n');
+            if (uiProblem != null) sb.Append(uiProblem).Append(shot != null ? "; the screenshot is included instead.\n" : ".\n");
             else if (items.Count == 0) sb.Append("No elements reported (the app draws its own UI, or the display is empty); use phone_screen with image.\n");
             else
             {
@@ -248,33 +275,18 @@ public sealed class PhoneSession : IAsyncDisposable
                 if (items.Count > 200) sb.Append($"... {items.Count - 200} more elements not shown\n");
             }
         }
-        return new PhoneResult(sb.ToString(), shot?.Jpeg);
-    }
-
-    /// <summary>Current size of a display without a screenshot: the AI display's fixed size, or the main screen's viewport.</summary>
-    private async Task<(int W, int H)> SizeAsync(Target t, CancellationToken ct)
-    {
-        if (t.Virtual && _virtual?.Size is { } v) return v;
-        var main = PhoneParsers.ParseMainSize(await _adb.ShellAsync("dumpsys input | grep 'Viewport INTERNAL'", ct).ConfigureAwait(false));
-        if (main is { } m) return m;
-        var shot = await CaptureAsync(t, true, ct).ConfigureAwait(false);
-        return (shot.DeviceWidth, shot.DeviceHeight);
+        foreach (var n in notes) sb.Append("Note: ").Append(n).Append('\n');
+        return (new PhoneResult(sb.ToString(), shot?.Jpeg), items);
     }
 
     public Task<PhoneResult> ScreenAsync(string? display, bool includeImage, bool includeElements, CancellationToken ct) => Locked(async () =>
     {
-        var t = await TargetAsync(display, ct).ConfigureAwait(false);
-        return await ObserveAsync(t, includeImage, includeElements, settle: false, null, ct).ConfigureAwait(false);
+        var state = await StateAsync(ct).ConfigureAwait(false);
+        var t = await TargetAsync(display, state, ct).ConfigureAwait(false);
+        return (await ObserveAsync(t, state, includeImage, includeElements, null, ct).ConfigureAwait(false)).Result;
     }, ct);
 
     // ---------------- input ----------------
-
-    private async Task<ScreenState> StateAsync(Target t, CancellationToken ct)
-    {
-        if (_screens.TryGetValue(t.Virtual, out var s)) return s;
-        await ObserveAsync(t, false, true, false, null, ct).ConfigureAwait(false); // first action on this display: look first
-        return _screens[t.Virtual];
-    }
 
     private static (int X, int Y) Resolve(ScreenState s, int? index, double? x, double? y)
     {
@@ -287,69 +299,85 @@ public sealed class PhoneSession : IAsyncDisposable
         throw new PhoneException("Give either index, or both x and y.");
     }
 
-    /// <summary>Runs an action on a display, then returns the settled screen (elements; image only on request).</summary>
-    private Task<PhoneResult> ActAsync(string? display, bool includeImage, CancellationToken ct, Func<Target, ScreenState, Task<string>> action)
+    /// <summary>
+    /// Runs an action on a display, then looks again (the phone-state read after the action doubles as a short settle
+    /// time; uiautomator waits for the screen to be idle). Refuses while the phone is locked.
+    /// </summary>
+    private Task<PhoneResult> ActAsync(string? display, bool includeImage, bool allowWhenLocked, CancellationToken ct,
+        Func<Target, ScreenState, Task<string>> action)
         => Locked(async () =>
         {
-            var t = await TargetAsync(display, ct).ConfigureAwait(false);
-            var s = await StateAsync(t, ct).ConfigureAwait(false);
+            var before = await StateAsync(ct).ConfigureAwait(false);
+            if (!allowWhenLocked) RequireUnlocked(before);
+            var t = await TargetAsync(display, before, ct).ConfigureAwait(false);
+            var (w, h) = SizeOf(t, before);
+            var s = _screens.TryGetValue(t.Virtual, out var known) && (known.DeviceWidth, known.DeviceHeight) == (w, h)
+                ? known
+                : new ScreenState(w, h, Scaling.ScaleFor(w, h, Config.ScreenshotMaxSide), [], before.TopPackage(t.DisplayId));
             string done = await action(t, s).ConfigureAwait(false);
-            return await ObserveAsync(t, includeImage, true, settle: true, done, ct).ConfigureAwait(false);
+
+            PhoneState? after = null;
+            try { after = await StateAsync(ct).ConfigureAwait(false); }
+            catch (StepTimeoutException) { }
+            if (after is { Locked: true } && !allowWhenLocked) done += " The phone is now locked.";
+            var (result, items) = await ObserveAsync(t, after, includeImage, true, done, ct).ConfigureAwait(false);
+            if (s.Items.Count > 0 && items.Count > 0 && UiTree.SameScreen(s.Items, items))
+                result = result with
+                {
+                    Text = "The screen did not change. Do not repeat the same action; tell the user what happened instead.\n" + result.Text,
+                };
+            return result;
         }, ct);
 
     public Task<PhoneResult> TapAsync(int? index, double? x, double? y, string? display, bool includeImage, CancellationToken ct)
-        => ActAsync(display, includeImage, ct, async (t, s) =>
+        => ActAsync(display, includeImage, false, ct, async (t, s) =>
         {
             var (dx, dy) = Resolve(s, index, x, y);
-            await _adb.ShellAsync($"{t.Input}tap {dx} {dy}", ct).ConfigureAwait(false);
+            await _adb.ShellAsync($"{t.Input}tap {dx} {dy}", ct, 1.5, "tap").ConfigureAwait(false);
             return $"Tapped {Where(s, index, dx, dy)}.";
         });
 
     public Task<PhoneResult> LongPressAsync(int? index, double? x, double? y, int durationMs, string? display, bool includeImage, CancellationToken ct)
-        => ActAsync(display, includeImage, ct, async (t, s) =>
+        => ActAsync(display, includeImage, false, ct, async (t, s) =>
         {
             var (dx, dy) = Resolve(s, index, x, y);
-            int ms = Math.Clamp(durationMs, 300, 5000);
-            await _adb.ShellAsync($"{t.Input}swipe {dx} {dy} {dx} {dy} {ms}", ct).ConfigureAwait(false);
+            int ms = Math.Clamp(durationMs, 300, 2000);
+            await _adb.ShellAsync($"{t.Input}swipe {dx} {dy} {dx} {dy} {ms}", ct, ms / 1000.0 + 1, "long press").ConfigureAwait(false);
             return $"Long-pressed {Where(s, index, dx, dy)} for {ms} ms.";
         });
 
     public Task<PhoneResult> SwipeAsync(double x1, double y1, double x2, double y2, int durationMs, string? display, bool includeImage, CancellationToken ct)
-        => ActAsync(display, includeImage, ct, async (t, s) =>
+        => ActAsync(display, includeImage, false, ct, async (t, s) =>
         {
             var (ax, ay) = Scaling.ToDevice(x1, y1, s.Scale, s.DeviceWidth, s.DeviceHeight);
             var (bx, by) = Scaling.ToDevice(x2, y2, s.Scale, s.DeviceWidth, s.DeviceHeight);
-            int ms = Math.Clamp(durationMs, 50, 5000);
-            await _adb.ShellAsync($"{t.Input}swipe {ax} {ay} {bx} {by} {ms}", ct).ConfigureAwait(false);
+            int ms = Math.Clamp(durationMs, 50, 2000);
+            await _adb.ShellAsync($"{t.Input}swipe {ax} {ay} {bx} {by} {ms}", ct, ms / 1000.0 + 1, "swipe").ConfigureAwait(false);
             return $"Swiped from ({x1:F0},{y1:F0}) to ({x2:F0},{y2:F0}) in {ms} ms.";
         });
 
     public Task<PhoneResult> ScrollAsync(string direction, double amount, int? index, string? display, bool includeImage, CancellationToken ct)
-        => ActAsync(display, includeImage, ct, async (t, s) =>
+        => ActAsync(display, includeImage, false, ct, async (t, s) =>
         {
             int? cx = null, cy = null;
             if (index != null) (cx, cy) = Resolve(s, index, null, null);
             var (x1, y1, x2, y2) = Scaling.ScrollSwipe(direction, amount, s.DeviceWidth, s.DeviceHeight, cx, cy);
-            await _adb.ShellAsync($"{t.Input}swipe {x1} {y1} {x2} {y2} 400", ct).ConfigureAwait(false);
+            await _adb.ShellAsync($"{t.Input}swipe {x1} {y1} {x2} {y2} 300", ct, 1.5, "scroll").ConfigureAwait(false);
             return $"Scrolled {direction}.";
         });
 
     public Task<PhoneResult> TypeAsync(string text, bool submit, int? index, string? display, bool includeImage, CancellationToken ct)
-        => ActAsync(display, includeImage, ct, async (t, s) =>
+        => ActAsync(display, includeImage, false, ct, async (t, s) =>
         {
             if (index != null)
             {
                 var (dx, dy) = Resolve(s, index, null, null);
-                await _adb.ShellAsync($"{t.Input}tap {dx} {dy}", ct).ConfigureAwait(false);
-                await Task.Delay(400, ct).ConfigureAwait(false);
+                await _adb.ShellAsync($"{t.Input}tap {dx} {dy}", ct, 1.5, "tap before typing").ConfigureAwait(false);
+                await Budget.Delay(300, ct).ConfigureAwait(false);
             }
             string how = "";
-            if (text.Length > 0) how = await TextChannel(t).TypeAsync(text, Config.RestoreClipboard, ct).ConfigureAwait(false);
-            if (submit)
-            {
-                await Task.Delay(200, ct).ConfigureAwait(false);
-                await _adb.ShellAsync($"{t.Input}keyevent KEYCODE_ENTER", ct).ConfigureAwait(false);
-            }
+            if (text.Length > 0) how = await (await TextChannelAsync(t, ct).ConfigureAwait(false)).TypeAsync(text, Config.RestoreClipboard, ct).ConfigureAwait(false);
+            if (submit) await _adb.ShellAsync($"{t.Input}keyevent KEYCODE_ENTER", ct, 1.5, "enter").ConfigureAwait(false);
             return $"Typed {text.Length} characters{(how.Length > 0 ? $" ({how})" : "")}{(submit ? " and pressed Enter" : "")}.";
         });
 
@@ -362,40 +390,59 @@ public sealed class PhoneSession : IAsyncDisposable
         ["notifications"] = "KEYCODE_NOTIFICATION",
     };
 
-    /// <summary>Keys that belong to the whole phone, not one display (sent without -d).</summary>
+    /// <summary>Keys that belong to the whole phone, not one display (sent without -d, allowed while locked).</summary>
     private static readonly HashSet<string> GlobalKeys =
-        ["KEYCODE_WAKEUP", "KEYCODE_SLEEP", "KEYCODE_POWER", "KEYCODE_VOLUME_UP", "KEYCODE_VOLUME_DOWN", "KEYCODE_VOLUME_MUTE", "KEYCODE_NOTIFICATION"];
+        ["KEYCODE_WAKEUP", "KEYCODE_SLEEP", "KEYCODE_POWER", "KEYCODE_VOLUME_UP", "KEYCODE_VOLUME_DOWN", "KEYCODE_VOLUME_MUTE"];
 
     public Task<PhoneResult> KeyAsync(string key, int repeat, string? display, bool includeImage, CancellationToken ct)
-        => ActAsync(display, includeImage, ct, async (t, s) =>
+    {
+        if (!Keys.TryGetValue(key.Trim(), out string? code))
+            throw new PhoneException("Unknown key. Use one of: " + string.Join(", ", Keys.Keys));
+        bool global = GlobalKeys.Contains(code);
+        return ActAsync(display, includeImage, allowWhenLocked: global, ct, async (t, s) =>
         {
-            if (!Keys.TryGetValue(key.Trim(), out string? code))
-                throw new PhoneException("Unknown key. Use one of: " + string.Join(", ", Keys.Keys));
             repeat = Math.Clamp(repeat, 1, 20);
-            string prefix = GlobalKeys.Contains(code) ? "input " : t.Input;
-            await _adb.ShellAsync(prefix + "keyevent " + string.Join(' ', Enumerable.Repeat(code, repeat)), ct).ConfigureAwait(false);
+            await _adb.ShellAsync((global ? "input " : t.Input) + "keyevent " + string.Join(' ', Enumerable.Repeat(code, repeat)), ct, 2, "key").ConfigureAwait(false);
             return $"Pressed {key}{(repeat > 1 ? $" ×{repeat}" : "")}.";
         });
+    }
 
     // ---------------- apps and settings ----------------
 
+    /// <summary>scrcpy-server's list_apps takes a few seconds, so it is loaded in the background and cached.</summary>
     private async Task<List<AppEntry>> AppsAsync(bool refresh, CancellationToken ct)
     {
         if (_apps != null && !refresh) return _apps;
         string server = _serverPath ?? throw new PhoneException("scrcpy-server not found; app labels are unavailable. Use a package name.");
-        string serial = await _adb.SerialAsync(ct).ConfigureAwait(false);
-        await _adb.RunRawAsync(["-s", serial, "push", server, ScrcpyChannel.DevicePath], TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
+        if (_appsLoading is not { IsCompleted: false })
+            _appsLoading = Budget.Unbudgeted(() => LoadAppsAsync(server));
+        try
+        {
+            var limit = Budget.Cap(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(1));
+            return _apps = await _appsLoading.WaitAsync(limit, ct).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            throw new PhoneException("The app list is still loading (it takes a few seconds). Call the tool again, or use a package name.");
+        }
+    }
+
+    private async Task<List<AppEntry>> LoadAppsAsync(string server)
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        string serial = await _adb.SerialAsync(cts.Token).ConfigureAwait(false);
+        await _adb.RunRawAsync(["-s", serial, "push", server, ScrcpyChannel.DevicePath], TimeSpan.FromSeconds(15), cts.Token).ConfigureAwait(false);
         string output = await _adb.ShellAsync(
             $"CLASSPATH={ScrcpyChannel.DevicePath} app_process / com.genymobile.scrcpy.Server {ScrcpyChannel.ServerVersion} " +
-            "list_apps=true video=false audio=false control=false log_level=info", ct, 60).ConfigureAwait(false);
+            "list_apps=true video=false audio=false control=false log_level=info", cts.Token, 20, "list apps").ConfigureAwait(false);
         var apps = PhoneParsers.ParseApps(output);
         if (apps.Count == 0) throw new PhoneException("could not list apps: " + output.Trim()[..Math.Min(300, output.Trim().Length)]);
-        return _apps = apps;
+        return apps;
     }
 
     public Task<PhoneResult> ListAppsAsync(string? query, CancellationToken ct) => Locked(async () =>
     {
-        var apps = await AppsAsync(refresh: true, ct).ConfigureAwait(false);
+        var apps = await AppsAsync(refresh: false, ct).ConfigureAwait(false);
         var shown = string.IsNullOrWhiteSpace(query) ? apps
             : apps.Where(a => a.Label.Contains(query, StringComparison.OrdinalIgnoreCase) || a.Package.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
         var sb = new StringBuilder($"{shown.Count} of {apps.Count} launchable apps (label — package):\n");
@@ -412,79 +459,84 @@ public sealed class PhoneSession : IAsyncDisposable
 
     private async Task<string?> LauncherActivityAsync(string package, CancellationToken ct)
         => PhoneParsers.ParseResolvedActivity(await _adb.ShellAsync(
-            $"cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER {package}", ct).ConfigureAwait(false));
+            $"cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER {package}", ct, 2, "find launcher activity").ConfigureAwait(false));
 
     public Task<PhoneResult> OpenAppAsync(string app, string? display, bool includeImage, CancellationToken ct) => Locked(async () =>
     {
-        var apps = await AppsAsync(refresh: false, ct).ConfigureAwait(false);
-        var (match, candidates) = PhoneParsers.FindApp(apps, app);
-        if (match == null)
+        var state = await StateAsync(ct).ConfigureAwait(false);
+        RequireUnlocked(state);
+        string package, label;
+        if (PhoneParsers.LooksLikePackage(app)) (package, label) = (app.Trim(), app.Trim()); // no app list needed
+        else
         {
-            apps = await AppsAsync(refresh: true, ct).ConfigureAwait(false); // maybe newly installed
-            (match, candidates) = PhoneParsers.FindApp(apps, app);
+            var (match, candidates) = PhoneParsers.FindApp(await AppsAsync(refresh: false, ct).ConfigureAwait(false), app);
+            if (match == null)
+                throw new PhoneException(candidates.Count == 0
+                    ? $"No app matches '{app}'. Use phone_list_apps to see the names."
+                    : $"'{app}' matches several apps: " + string.Join(", ", candidates.Take(10).Select(c => $"{c.Label} ({c.Package})")));
+            (package, label) = (match.Package, match.Label);
         }
-        if (match == null)
-            throw new PhoneException(candidates.Count == 0
-                ? $"No app matches '{app}'. Use phone_list_apps to see the names."
-                : $"'{app}' matches several apps: " + string.Join(", ", candidates.Take(10).Select(c => $"{c.Label} ({c.Package})")));
-        string component = await LauncherActivityAsync(match.Package, ct).ConfigureAwait(false)
-            ?? throw new PhoneException($"{match.Package} has no launcher activity.");
-        var t = await TargetAsync(display, ct).ConfigureAwait(false);
-        string outp = await _adb.ShellAsync($"am start --display {t.DisplayId} {Flags(t)} -n {component}", ct).ConfigureAwait(false);
+        string component = await LauncherActivityAsync(package, ct).ConfigureAwait(false)
+            ?? throw new PhoneException($"{package} is not installed or has no launcher activity.");
+        var t = await TargetAsync(display, state, ct).ConfigureAwait(false);
+        string outp = await _adb.ShellAsync($"am start --display {t.DisplayId} {Flags(t)} -n {component}", ct, 2, "start app").ConfigureAwait(false);
         if (outp.Contains("Error", StringComparison.Ordinal)) throw new PhoneException($"Could not start {component}: {outp.Trim()}");
-        return await ObserveAsync(t, includeImage, true, settle: true, $"Opened {match.Label} ({match.Package}).", ct).ConfigureAwait(false);
+        return (await ObserveAsync(t, null, includeImage, true, $"Started {label} ({package}).", ct).ConfigureAwait(false)).Result;
     }, ct);
 
     public Task<PhoneResult> OpenSettingsAsync(string page, string? package, string? display, bool includeImage, CancellationToken ct) => Locked(async () =>
     {
-        var t = await TargetAsync(display, ct).ConfigureAwait(false);
+        var state = await StateAsync(ct).ConfigureAwait(false);
+        RequireUnlocked(state);
+        var t = await TargetAsync(display, state, ct).ConfigureAwait(false);
         string args = SettingsPages.AmArguments(page, package, multipleTask: t.Virtual)
             ?? throw new PhoneException("Unknown page. Use one of: " + string.Join(", ", SettingsPages.Actions.Keys));
-        string outp = await _adb.ShellAsync($"am start --display {t.DisplayId} {args}", ct).ConfigureAwait(false);
+        string outp = await _adb.ShellAsync($"am start --display {t.DisplayId} {args}", ct, 2, "start settings").ConfigureAwait(false);
         if (outp.Contains("Error", StringComparison.Ordinal)) throw new PhoneException($"This phone has no '{page}' settings screen: {outp.Trim()}");
-        return await ObserveAsync(t, includeImage, true, settle: true, $"Opened settings page '{page}'.", ct).ConfigureAwait(false);
+        return (await ObserveAsync(t, null, includeImage, true, $"Started settings page '{page}'.", ct).ConfigureAwait(false)).Result;
     }, ct);
 
     /// <summary>Moves the app on the AI display to the user's screen, or starts it there when moving fails.</summary>
     public Task<PhoneResult> ShowToUserAsync(bool includeImage, CancellationToken ct) => Locked(async () =>
     {
-        if (_virtual?.DisplayId is not int vid || !(await TopsAsync(ct).ConfigureAwait(false)).TryGetValue(vid, out var top))
+        var state = await StateAsync(ct).ConfigureAwait(false);
+        RequireUnlocked(state);
+        if (_virtual?.DisplayId is not int vid || !state.Tops.TryGetValue(vid, out var top))
             throw new PhoneException("Nothing is open on the AI display.");
         string how;
-        string outp = await _adb.ShellAsync($"am display move-stack {top.TaskId} 0", ct).ConfigureAwait(false);
-        await Task.Delay(500, ct).ConfigureAwait(false);
-        if ((await TopsAsync(ct).ConfigureAwait(false)).TryGetValue(0, out var mainTop) && mainTop.Package == top.Package)
-            how = $"Moved {top.Package}, with its current page, to the user's screen.";
+        string outp = await _adb.ShellAsync($"am display move-stack {top.TaskId} 0", ct, 2, "move app to main screen").ConfigureAwait(false);
+        await Budget.Delay(300, ct).ConfigureAwait(false);
+        var moved = await StateAsync(ct).ConfigureAwait(false);
+        if (moved.TopPackage(0) == top.Package) how = $"Moved {top.Package}, with its current page, to the user's screen.";
         else
         {
             string component = await LauncherActivityAsync(top.Package, ct).ConfigureAwait(false)
                 ?? throw new PhoneException($"Could not move {top.Package} to the user's screen: {outp.Trim()}");
-            await _adb.ShellAsync($"am start --display 0 -f 0x10000000 -n {component}", ct).ConfigureAwait(false);
+            await _adb.ShellAsync($"am start --display 0 -f 0x10000000 -n {component}", ct, 2, "start app on main screen").ConfigureAwait(false);
             how = $"Could not move {top.Package}, so it was started on the user's screen (its current page may not carry over).";
         }
-        var t = await TargetAsync("main", ct).ConfigureAwait(false);
-        return await ObserveAsync(t, includeImage, true, settle: true, how + " Tools now act on the main screen.", ct).ConfigureAwait(false);
+        var t = await TargetAsync("main", moved, ct).ConfigureAwait(false);
+        return (await ObserveAsync(t, null, includeImage, true, how + " Tools now act on the main screen.", ct).ConfigureAwait(false)).Result;
     }, ct);
 
     // ---------------- status ----------------
 
     public Task<PhoneResult> StatusAsync(CancellationToken ct) => Locked(async () =>
     {
-        await _adb.SerialAsync(ct).ConfigureAwait(false);
-        var model = _adb.ShellAsync("getprop ro.product.model", ct);
-        var maker = _adb.ShellAsync("getprop ro.product.manufacturer", ct);
-        var release = _adb.ShellAsync("getprop ro.build.version.release", ct);
-        var battery = _adb.ShellAsync("dumpsys battery", ct);
-        var power = _adb.ShellAsync("dumpsys power | grep -m1 mWakefulness=", ct);
-        var tops = await TopsAsync(ct).ConfigureAwait(false);
-        var b = PhoneParsers.ParseBattery(await battery.ConfigureAwait(false));
+        var info = _adb.ShellAsync("getprop ro.product.manufacturer; getprop ro.product.model; getprop ro.build.version.release; dumpsys battery | head -20", ct, 3, "device info");
+        var state = await StateAsync(ct).ConfigureAwait(false);
+        string text = await info.ConfigureAwait(false);
+        var lines = text.Split('\n').Select(l => l.Trim()).ToArray();
+        var b = PhoneParsers.ParseBattery(text);
         var sb = new StringBuilder("Connected over USB (adb).\n");
-        sb.Append($"Device: {(await maker.ConfigureAwait(false)).Trim()} {(await model.ConfigureAwait(false)).Trim()}, Android {(await release.ConfigureAwait(false)).Trim()}\n");
+        if (lines.Length >= 3) sb.Append($"Device: {lines[0]} {lines[1]}, Android {lines[2]}\n");
         sb.Append(b == null ? "Battery: unknown\n" : $"Battery: {b.Level}% ({b.Status}, {b.Power})\n");
-        sb.Append("Phone screen: ").Append(PhoneParsers.ParseAwake(await power.ConfigureAwait(false)) switch { true => "on", false => "off", _ => "unknown" }).Append('\n');
-        sb.Append("User's screen app: ").Append(tops.TryGetValue(0, out var m) ? m.Package : "unknown").Append('\n');
+        sb.Append("Phone screen: ").Append(state.Awake switch { true => "on", false => "off", _ => "unknown" })
+          .Append(state.KeyguardShowing == true ? ", locked" : "").Append('\n');
+        if (state.Locked) sb.Append(PhoneState.LockedMessage).Append('\n');
+        sb.Append("User's screen app: ").Append(state.TopPackage(0) ?? "unknown").Append('\n');
         sb.Append("AI display: ").Append(_virtual?.DisplayId is int v
-            ? $"open (display {v}, app {(tops.TryGetValue(v, out var a) ? a.Package : "none")})"
+            ? $"open (display {v}, app {state.TopPackage(v) ?? "none"})"
             : "not created yet (created on first use)").Append('\n');
         sb.Append($"Tools act on: {_current}\n");
         sb.Append($"Typing: {(_serverPath != null ? "ASCII as key events, other text by clipboard paste" : "unavailable (scrcpy-server missing)")}\n");

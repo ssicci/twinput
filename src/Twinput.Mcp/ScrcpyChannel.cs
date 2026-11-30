@@ -44,12 +44,29 @@ internal sealed class ScrcpyChannel(Adb adb, string serverPath, Action<string> l
 
     public bool IsRunning => _control != null && _server is { HasExited: false } && _reader is { IsCompleted: false };
 
-    /// <summary>Starts the server if needed and returns the virtual display id (virtual mode) or 0.</summary>
-    public async Task<int> EnsureAsync(CancellationToken ct)
+    /// <summary>Running and, in virtual mode, the display exists and its video is being drained.</summary>
+    public bool IsReady => IsRunning && (!IsVirtual || (DisplayId != null && _drain is { IsCompleted: false }));
+
+    private Task? _starting;
+
+    /// <summary>Longest a (re)start may take; it runs outside any tool budget, so it bounds itself.</summary>
+    public static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// Starts the server in the background (outside the tool budget: the first start takes 2-3 s) and returns the
+    /// task. Callers wait for it only as long as their budget allows.
+    /// </summary>
+    public Task StartInBackground()
     {
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try { await EnsureStartedAsync(ct).ConfigureAwait(false); return DisplayId ?? 0; }
-        finally { _gate.Release(); }
+        if (IsReady) return Task.CompletedTask;
+        if (_starting is { IsCompleted: false }) return _starting;
+        return _starting = Budget.Unbudgeted(async () =>
+        {
+            using var cts = new CancellationTokenSource(StartLimit);
+            await _gate.WaitAsync(cts.Token).ConfigureAwait(false);
+            try { await EnsureStartedAsync(cts.Token).ConfigureAwait(false); }
+            finally { _gate.Release(); }
+        });
     }
 
     /// <summary>
@@ -59,25 +76,32 @@ internal sealed class ScrcpyChannel(Adb adb, string serverPath, Action<string> l
     /// </summary>
     public async Task<string> TypeAsync(string text, bool restoreClipboard, CancellationToken ct)
     {
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        if (!await _gate.WaitAsync(Budget.Cap(TimeSpan.FromSeconds(2)), ct).ConfigureAwait(false))
+            throw new StepTimeoutException("waiting for the text channel", Budget.Cap(TimeSpan.FromSeconds(2)));
         try
         {
-            await EnsureStartedAsync(ct).ConfigureAwait(false);
+            if (!IsReady) throw new PhoneException("The text input channel is not running; call the tool again.");
+            var token = Budget.Link(ct, out var owned);
+            using var _ = owned;
             if (ScrcpyMessages.IsInjectable(text))
             {
                 foreach (var chunk in ScrcpyMessages.InjectTextChunks(text))
-                    await _control!.WriteAsync(ScrcpyMessages.InjectText(chunk), ct).ConfigureAwait(false);
-                await Task.Delay(Math.Min(1500, 50 + text.Length * 8), ct).ConfigureAwait(false); // key events are injected one by one
+                    await _control!.WriteAsync(ScrcpyMessages.InjectText(chunk), token).ConfigureAwait(false);
+                await Budget.Delay(Math.Min(1500, 50 + text.Length * 8), ct).ConfigureAwait(false); // key events are injected one by one
                 return "key events";
             }
-            string? previous = restoreClipboard ? await ReadClipboardAsync(ct).ConfigureAwait(false) : null;
-            await SetClipboardAsync(text, paste: true, ct).ConfigureAwait(false);
-            if (previous != null)
+            string? previous = restoreClipboard && Budget.Has(TimeSpan.FromSeconds(2)) ? await ReadClipboardAsync(token).ConfigureAwait(false) : null;
+            await SetClipboardAsync(text, paste: true, token).ConfigureAwait(false);
+            if (previous != null && Budget.Has(TimeSpan.FromMilliseconds(900)))
             {
-                await Task.Delay(400, ct).ConfigureAwait(false); // the paste key is handled asynchronously by the app
-                await SetClipboardAsync(previous, paste: false, ct).ConfigureAwait(false);
+                await Budget.Delay(400, ct).ConfigureAwait(false); // the paste key is handled asynchronously by the app
+                await SetClipboardAsync(previous, paste: false, token).ConfigureAwait(false);
             }
             return "clipboard paste";
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new StepTimeoutException("text input", TimeSpan.Zero);
         }
         catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException or InvalidDataException)
         {
@@ -92,8 +116,9 @@ internal sealed class ScrcpyChannel(Adb adb, string serverPath, Action<string> l
         ulong seq = ++_sequence;
         _ack = new TaskCompletionSource<ulong>(TaskCreationOptions.RunContinuationsAsynchronously);
         await _control!.WriteAsync(ScrcpyMessages.SetClipboard(seq, text, paste), ct).ConfigureAwait(false);
-        var done = await Task.WhenAny(_ack.Task, Task.Delay(3000, ct)).ConfigureAwait(false);
-        if (done != _ack.Task) throw new PhoneException("the phone did not confirm the clipboard change within 3 s");
+        var limit = Budget.Cap(TimeSpan.FromSeconds(3));
+        var done = await Task.WhenAny(_ack.Task, Task.Delay(limit, ct)).ConfigureAwait(false);
+        if (done != _ack.Task) throw new StepTimeoutException("clipboard confirmation from the phone", limit);
     }
 
     /// <summary>Current phone clipboard text, or null when empty or not answered within 1 s.</summary>
@@ -101,7 +126,7 @@ internal sealed class ScrcpyChannel(Adb adb, string serverPath, Action<string> l
     {
         _clipboard = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         await _control!.WriteAsync(ScrcpyMessages.GetClipboard(), ct).ConfigureAwait(false);
-        var done = await Task.WhenAny(_clipboard.Task, Task.Delay(1000, ct)).ConfigureAwait(false);
+        var done = await Task.WhenAny(_clipboard.Task, Task.Delay(Budget.Cap(TimeSpan.FromSeconds(1)), ct)).ConfigureAwait(false);
         return done == _clipboard.Task ? _clipboard.Task.Result : null;
     }
 

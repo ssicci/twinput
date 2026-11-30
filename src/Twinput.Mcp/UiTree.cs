@@ -60,6 +60,16 @@ internal static partial class UiTree
     public static bool? DumpIsOf(IReadOnlyList<UiNode> nodes, string? topPackage)
         => topPackage == null || nodes.Count == 0 ? null : nodes.Any(n => n.Package == topPackage);
 
+    /// <summary>
+    /// True when two element lists describe the same screen (same texts, descriptions, ids and positions), i.e. an
+    /// action had no visible effect.
+    /// </summary>
+    public static bool SameScreen(IReadOnlyList<UiNode> a, IReadOnlyList<UiNode> b)
+        => a.Count == b.Count && a.Zip(b).All(p =>
+            p.First.Text == p.Second.Text && p.First.Desc == p.Second.Desc && p.First.ResourceId == p.Second.ResourceId
+            && p.First.Checked == p.Second.Checked && p.First.Focused == p.Second.Focused
+            && (p.First.Left, p.First.Top, p.First.Right, p.First.Bottom) == (p.Second.Left, p.Second.Top, p.Second.Right, p.Second.Bottom));
+
     /// <summary>Last segment of "com.app:id/send_button" → "send_button".</summary>
     public static string ShortId(string resourceId)
     {
