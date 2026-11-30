@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Threading.Channels;
 using Twinput.Contracts;
@@ -31,8 +32,14 @@ public sealed class DongleLinkOptions
     /// <summary>How often to ask an open dongle for its status.</summary>
     public TimeSpan StatusInterval { get; init; } = TimeSpan.FromSeconds(1);
 
-    /// <summary>No STATUS reply for this long means the dongle is gone or hung; the port is closed and opened again.</summary>
-    public TimeSpan StatusTimeout { get; init; } = TimeSpan.FromSeconds(4);
+    /// <summary>
+    /// No STATUS reply for this long means the dongle is gone or hung: the connection is abandoned (closed on another
+    /// thread, since a pulled USB serial device can block reads, writes and even Close) and the dongle is searched again.
+    /// </summary>
+    public TimeSpan StatusTimeout { get; init; } = TimeSpan.FromSeconds(3);
+
+    /// <summary>How long opening a port may take before it is given up (the attempt is left to finish on its own).</summary>
+    public TimeSpan OpenTimeout { get; init; } = TimeSpan.FromSeconds(2);
 
     /// <summary>How long to wait for the first STATUS after opening a port.</summary>
     public TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromSeconds(1);
@@ -56,7 +63,8 @@ public sealed class DonglePhoneLink : IPhoneLink
     private readonly DongleInputProcessor _processor;
     private readonly CancellationTokenSource _cts = new();
     private Task? _loop, _worker;
-    private volatile IDongleConnection? _conn;
+    private volatile Session? _session;
+    private string? _lastOpenProblem;   // so a port that keeps failing (listed for a while after a pull) is logged once
     private int _state = (int)PhoneLinkState.Disconnected;
 
     public DonglePhoneLink(IDongleTransport transport, DongleLinkOptions? options = null)
@@ -183,13 +191,8 @@ public sealed class DonglePhoneLink : IPhoneLink
         catch (Exception ex) when (ex is ChannelClosedException or OperationCanceledException) { }
     }
 
-    private void Write(string line)
-    {
-        var c = _conn;
-        if (c == null) return;
-        try { c.WriteLine(line); }
-        catch (IOException ex) { Log("write failed: " + ex.Message); }
-    }
+    /// <summary>Hands a line to the open connection's writer thread; never blocks (input to a gone dongle is dropped).</summary>
+    private void Write(string line) => _session?.Post(line);
 
     private void RaiseExit(double ratio)
     {
@@ -198,6 +201,11 @@ public sealed class DonglePhoneLink : IPhoneLink
     }
 
     // ---- connection ----
+
+    // The connection loop does no serial I/O itself: each open port gets a Session with its own reader and writer
+    // threads, and the loop only supervises. When the USB device is pulled, SerialPort calls can block with no error
+    // and no timeout (seen on Windows with usbser); the loop then gives the session up after StatusTimeout, closes the
+    // port on another thread and searches again, so a stuck call never stops detection or reconnection.
 
     private void ConnectionLoop(CancellationToken ct)
     {
@@ -210,22 +218,34 @@ public sealed class DonglePhoneLink : IPhoneLink
             foreach (var port in ports)
             {
                 if (ct.IsCancellationRequested) break;
+                // Opening can block too (a port name still held by a pulled device), so it gets a time limit.
+                var opening = Task.Run(() => _transport.Open(port));
                 IDongleConnection conn;
-                try { conn = _transport.Open(port); }
-                catch (Exception ex) { Log($"{port} open failed: {ex.Message}"); continue; }
+                try
+                {
+                    if (!opening.Wait(_options.OpenTimeout, ct))
+                    {
+                        LogOpenProblem($"{port} open timed out");
+                        _ = opening.ContinueWith(t => t.Result.Dispose(), TaskContinuationOptions.OnlyOnRanToCompletion);
+                        continue;
+                    }
+                    conn = opening.Result;
+                    _lastOpenProblem = null;
+                }
+                catch (OperationCanceledException) { break; }
+                catch (AggregateException ex) { LogOpenProblem($"{port} open failed: {ex.InnerException?.Message}"); continue; }
 
-                DongleStatus? status = null;
-                try { status = Probe(conn, ct); }
-                catch (IOException ex) { Log($"{port} probe failed: {ex.Message}"); }
+                var session = new Session(conn, port, this);
+                var status = session.WaitForStatus(_options.ProbeTimeout, ct);
                 if (status == null)
                 {
-                    conn.Dispose();
                     Log($"{port}: no Twinput STATUS reply (firmware missing or another device)");
+                    session.Abandon();
                     continue;
                 }
                 Log($"dongle on {port}: fw={status.Firmware} proto={status.Proto} bonds={status.Bonds}");
                 if (status.Proto != DongleProtocol.Version) Log($"warning: dongle protocol {status.Proto}, expected {DongleProtocol.Version}");
-                Run(conn, port, status, ct);
+                Supervise(session, status, ct);
                 break;
             }
 
@@ -234,62 +254,128 @@ public sealed class DonglePhoneLink : IPhoneLink
         }
     }
 
-    private DongleStatus? Probe(IDongleConnection conn, CancellationToken ct)
+    private void Supervise(Session session, DongleStatus first, CancellationToken ct)
     {
-        conn.WriteLine(DongleProtocol.StatusCommand);
-        var sw = Stopwatch.StartNew();
-        while (sw.Elapsed < _options.ProbeTimeout && !ct.IsCancellationRequested)
+        Port = session.PortName;
+        _session = session;
+        ApplyStatus(first);
+        var sinceAsk = Stopwatch.StartNew();
+        string? reason = null;
+        while (!ct.IsCancellationRequested)
         {
-            var line = conn.ReadLine(TimeSpan.FromMilliseconds(200));
-            if (line != null && DongleProtocol.ParseStatus(line) is { } s) return s;
+            if (session.Failure is { } f) { reason = f; break; }
+            if (session.SinceStatus >= _options.StatusTimeout)
+            {
+                reason = $"no STATUS for {_options.StatusTimeout.TotalSeconds:0.#}s";
+                break;
+            }
+            if (sinceAsk.Elapsed >= _options.StatusInterval)
+            {
+                session.Post(DongleProtocol.StatusCommand);
+                sinceAsk.Restart();
+            }
+            session.Ended.Wait(TimeSpan.FromMilliseconds(100));
         }
-        return null;
+        _session = null;
+        Port = null;
+        if (reason != null) Log($"{session.PortName} lost: {reason}");
+        _queue.Writer.TryWrite(new Cmd(CmdKind.Reset));
+        session.Abandon();
     }
 
-    private void Run(IDongleConnection conn, string port, DongleStatus first, CancellationToken ct)
+    /// <summary>One open port: a reader thread (lines to status/state) and a writer thread fed by a bounded queue.</summary>
+    private sealed class Session
     {
-        Port = port;
-        _conn = conn;
-        try
+        private readonly IDongleConnection _conn;
+        private readonly DonglePhoneLink _link;
+        private readonly BlockingCollection<string> _out = new(256);
+        private readonly Stopwatch _sinceStatus = Stopwatch.StartNew();
+        private readonly ManualResetEventSlim _firstStatus = new();
+        private DongleStatus? _first;
+        private volatile string? _failure;
+        private volatile bool _abandoned;
+
+        public string PortName { get; }
+        public ManualResetEventSlim Ended { get; } = new();
+        public string? Failure => _failure;
+        public TimeSpan SinceStatus { get { lock (_sinceStatus) return _sinceStatus.Elapsed; } }
+
+        public Session(IDongleConnection conn, string port, DonglePhoneLink link)
         {
-            ApplyStatus(first);
-            var sinceStatus = Stopwatch.StartNew();
-            var sinceAsk = Stopwatch.StartNew();
-            while (!ct.IsCancellationRequested)
+            _conn = conn;
+            _link = link;
+            PortName = port;
+            new Thread(ReadLoop) { IsBackground = true, Name = "dongle reader " + port }.Start();
+            new Thread(WriteLoop) { IsBackground = true, Name = "dongle writer " + port }.Start();
+        }
+
+        /// <summary>Never blocks. Dropped when the queue is full (the writer is stuck) or the session is over.</summary>
+        public void Post(string line)
+        {
+            if (_abandoned) return;
+            try { _out.TryAdd(line); } catch (InvalidOperationException) { /* completed */ }
+        }
+
+        /// <summary>Asks for STATUS and waits for the first reply (opening handshake). Null on timeout or failure.</summary>
+        public DongleStatus? WaitForStatus(TimeSpan timeout, CancellationToken ct)
+        {
+            Post(DongleProtocol.StatusCommand);
+            WaitHandle.WaitAny([_firstStatus.WaitHandle, Ended.WaitHandle, ct.WaitHandle], timeout);
+            return _first;
+        }
+
+        private void ReadLoop()
+        {
+            try
             {
-                var line = conn.ReadLine(TimeSpan.FromMilliseconds(200));
-                if (line != null)
+                while (!_abandoned)
                 {
-                    if (DongleProtocol.ParseStatus(line) is { } s)
+                    var line = _conn.ReadLine(TimeSpan.FromMilliseconds(200));
+                    if (line == null || _abandoned) continue;
+                    if (DongleProtocol.ParseStatus(line) is { } st)
                     {
-                        ApplyStatus(s);
-                        sinceStatus.Restart();
+                        lock (_sinceStatus) _sinceStatus.Restart();
+                        if (_first == null) { _first = st; _firstStatus.Set(); }
+                        else if (_link._session == this) _link.ApplyStatus(st);
                     }
-                    else if (DongleProtocol.ParseBleEvent(line) is { } ble) ApplyBle(ble);
-                    else if (line.StartsWith("EVENT ", StringComparison.Ordinal) || line.StartsWith("ERR", StringComparison.Ordinal)) Log("dongle: " + line);
-                }
-                if (sinceAsk.Elapsed >= _options.StatusInterval)
-                {
-                    conn.WriteLine(DongleProtocol.StatusCommand);
-                    sinceAsk.Restart();
-                }
-                if (sinceStatus.Elapsed >= _options.StatusTimeout)
-                {
-                    Log($"{port}: no STATUS for {_options.StatusTimeout.TotalSeconds:0}s, reopening");
-                    break;
+                    else if (_link._session != this) { /* not supervised yet or already given up */ }
+                    else if (DongleProtocol.ParseBleEvent(line) is { } ble) _link.ApplyBle(ble);
+                    else if (line.StartsWith("EVENT ", StringComparison.Ordinal) || line.StartsWith("ERR", StringComparison.Ordinal)) _link.Log("dongle: " + line);
                 }
             }
+            catch (Exception ex) { Fail("read: " + ex.Message); }
         }
-        catch (IOException ex)
+
+        private void WriteLoop()
         {
-            Log($"{port} lost: {ex.Message}");
+            try
+            {
+                foreach (var line in _out.GetConsumingEnumerable())
+                {
+                    if (_abandoned) break;
+                    _conn.WriteLine(line);
+                }
+            }
+            catch (Exception ex) { Fail("write: " + ex.Message); }
         }
-        finally
+
+        private void Fail(string message)
         {
-            _conn = null;
-            Port = null;
-            _queue.Writer.TryWrite(new Cmd(CmdKind.Reset));
-            conn.Dispose();
+            if (!_abandoned) _failure ??= message;
+            Ended.Set();
+        }
+
+        /// <summary>Stops using the port and closes it on a pool thread (Close itself may block on a pulled device).</summary>
+        public void Abandon()
+        {
+            if (_abandoned) return;
+            _abandoned = true;
+            _out.CompleteAdding();
+            Ended.Set();
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try { _conn.Dispose(); } catch { /* the device may be gone */ }
+            });
         }
     }
 
@@ -313,6 +399,13 @@ public sealed class DonglePhoneLink : IPhoneLink
         try { StateChanged?.Invoke(s); } catch (Exception ex) { Log("StateChanged subscriber error: " + ex.Message); }
     }
 
+    private void LogOpenProblem(string message)
+    {
+        if (message == _lastOpenProblem) return;
+        _lastOpenProblem = message;
+        Log(message + " (repeats are not logged)");
+    }
+
     private void Log(string message)
     {
         var line = "[dongle] " + message;
@@ -327,7 +420,7 @@ public sealed class DonglePhoneLink : IPhoneLink
         var tasks = new[] { _loop, _worker }.Where(t => t != null).Cast<Task>().ToArray();
         try { await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
         catch (Exception) { /* shutting down */ }
-        _conn?.Dispose();
+        _session?.Abandon();
         _cts.Dispose();
     }
 }
