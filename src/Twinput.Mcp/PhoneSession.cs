@@ -646,7 +646,7 @@ public sealed class PhoneSession : IAsyncDisposable
             ? $"open (display {v}, app {state.TopPackage(v) ?? "none"})"
             : "not created yet (created on first use)").Append('\n');
         sb.Append($"Tools act on: {_current}\n");
-        sb.Append($"Typing: {(_serverPath != null ? "ASCII as key events, other text by clipboard paste" : "unavailable (scrcpy-server missing)")}\n");
+        sb.Append($"Typing: {(_serverPath != null ? "all text by clipboard paste" : "unavailable (scrcpy-server missing)")}\n");
         return new PhoneResult(sb.ToString());
     }, ct);
 
