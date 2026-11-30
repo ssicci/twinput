@@ -20,7 +20,7 @@ namespace Twinput.Phone;
 /// - 작업 스레드 1개: 채널을 비우며 커서 추적·소켓 쓰기 (PhoneInputProcessor).
 /// - 감시 루프 1개: 폰 찾기 → 서버 실행 → 연결 → 끊김 감지 → 재시도.
 /// </summary>
-public sealed class AdbPhoneLink : IPhoneLink
+public sealed class AdbPhoneLink : IPhoneLink, ISuspendableLink
 {
     private readonly string _serverPath;
     private readonly AdbPhoneLinkOptions _options;
@@ -341,6 +341,35 @@ public sealed class AdbPhoneLink : IPhoneLink
         try { _wake.Release(); } catch (SemaphoreFullException) { }
     }
 
+    private readonly object _suspendLock = new();
+    private volatile bool _suspended;
+    private CancellationTokenSource _run = new();
+
+    /// <summary>
+    /// While true the link runs no adb command and does not look for the phone; an existing connection is closed
+    /// (screen keep-on is released first by its own loop, which puts the phone's setting back). Can be set from any
+    /// thread, before or after StartAsync, any number of times; returns at once.
+    /// </summary>
+    public bool Suspended
+    {
+        get => _suspended;
+        set
+        {
+            lock (_suspendLock)
+            {
+                if (_suspended == value) return;
+                _suspended = value;
+                if (value) _run.Cancel();
+                else { _run.Dispose(); _run = new CancellationTokenSource(); }
+            }
+            _adb.Log(value ? "USB link suspended" : "USB link resumed");
+            if (value) UpdateDiagnosisCore(PhoneLinkProblem.None, null);
+            Wake();
+        }
+    }
+
+    private CancellationToken RunToken { get { lock (_suspendLock) return _run.Token; } }
+
     /// <summary>폴링 대기. TryFixAsync(Retry) 로 바로 깨어난다.</summary>
     private Task SleepAsync(TimeSpan delay, CancellationToken ct) => _wake.WaitAsync(delay, ct);
 
@@ -567,7 +596,24 @@ public sealed class AdbPhoneLink : IPhoneLink
 
     // ---- 감시 루프 ----
 
-    private async Task SupervisorLoop(CancellationToken ct)
+    /// <summary>Runs <see cref="ConnectionLoop"/> while not suspended; suspending cancels it (closing the connection).</summary>
+    private async Task SupervisorLoop(CancellationToken lifetime)
+    {
+        while (!lifetime.IsCancellationRequested)
+        {
+            if (_suspended)
+            {
+                SetState(PhoneLinkState.Disconnected);
+                try { await SleepAsync(TimeSpan.FromMinutes(1), lifetime).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
+                continue;
+            }
+            using var run = CancellationTokenSource.CreateLinkedTokenSource(lifetime, RunToken);
+            await ConnectionLoop(run.Token).ConfigureAwait(false);
+        }
+        SetState(PhoneLinkState.Disconnected);
+    }
+
+    private async Task ConnectionLoop(CancellationToken ct)
     {
         int adbFailures = 0;
         while (!ct.IsCancellationRequested)

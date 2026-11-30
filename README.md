@@ -2,7 +2,7 @@
 
 **English** | [한국어](README.ko.md)
 
-Push your laptop's mouse cursor off the edge of the screen next to the phone (the right edge by default) and keep going — your mouse and keyboard now control the USB-connected Android phone. Push past the phone's matching edge to come back. Nothing is installed on the phone.
+Push your laptop's mouse cursor off the edge of the screen next to the phone (the right edge by default) and keep going — your mouse and keyboard now control the Android phone, which is connected through the Twinput dongle (Bluetooth). Push past the phone's matching edge to come back. Nothing is installed on the phone.
 
 ![Laptop and phone: pushing the cursor past the right edge sends input to the phone; pushing past the phone's left edge returns it](docs/images/en/how-it-works.svg)
 
@@ -13,7 +13,8 @@ Push your laptop's mouse cursor off the edge of the screen next to the phone (th
 ![Twinput hooks mouse and keyboard on Windows and sends them over adb to the scrcpy server on the phone, which creates a virtual mouse and keyboard with UHID](docs/images/en/architecture.svg)
 
 - The app watches the mouse with Raw Input and low-level hooks. In **laptop mode** nothing changes. When the cursor is pushed past the **phone slot** (by default the right edge of the rightmost monitor) and the phone is ready, the app switches to **phone mode**: input is no longer given to Windows and is sent to the phone instead.
-- The input travels over the USB cable using `adb` to the [scrcpy](https://github.com/Genymobile/scrcpy) server (control protocol only — no screen mirroring). The server creates a virtual mouse and keyboard with UHID, so Android treats them as real hardware.
+- The input goes to the **Twinput dongle** plugged into the laptop's USB port. The dongle is a Bluetooth keyboard and mouse that the phone is paired with, so Android treats it as real hardware and nothing is installed on the phone. The dongle can move between laptops without pairing again.
+- *(Advanced, optional)* With **Use USB cable connection** turned on, the input instead travels over a USB cable using `adb` to the [scrcpy](https://github.com/Genymobile/scrcpy) server (control protocol only — no screen mirroring), which creates a virtual mouse and keyboard with UHID. This needs USB debugging on the phone; see [Advanced: USB cable connection](#advanced-usb-cable-connection-optional). The diagram above shows this USB path.
 - The app tracks where the phone cursor is. When it leaves the phone's edge that faces the laptop, input returns to the laptop at the same position.
 
 ## Install
@@ -33,10 +34,9 @@ Requires Windows 10 (version 2004) or later, 64-bit.
 
 ## First-time phone setup
 
-1. Open **Settings → About phone → Software information** and tap **Build number** 7 times to enable Developer options.
-2. Open **Settings → Developer options** and turn on **USB debugging**. If it cannot be turned on, go to **Settings → Security and privacy → Auto Blocker** and turn off **Block commands by USB cable** (the menu names may differ by One UI version).
-3. Connect the phone with a USB cable that can transfer data. On the phone, choose **Always allow from this computer** and tap **Allow** when asked "Allow USB debugging?".
-4. *(Recommended)* Turn off the phone's **pointer acceleration**. With it on, fast mouse movements make the return to the laptop late. The app offers a button for this (see below), or turn it off in the phone's mouse settings (for example **Settings → General management → Mouse and trackpad**; the name may differ).
+1. Plug the Twinput dongle into a USB port of the laptop.
+2. On the phone, turn on Bluetooth, open the Bluetooth settings and pair **Twinput**. The phone remembers it, and the tray icon shows the green check once the phone is connected.
+3. *(Recommended)* Turn off the phone's **pointer acceleration**. With it on, fast mouse movements make the return to the laptop late. Turn it off in the phone's mouse settings (for example **Settings → General management → Mouse and trackpad**; the name may differ).
 
 ## Using it
 
@@ -87,7 +87,7 @@ So that ordinary mouse use near a screen edge does not switch to phone mode by m
 
 ![Tray menu: version, check for updates, connection help, pause, language, exit](docs/images/en/tray-menu.png)
 
-Right-click the tray icon: the version (marked "development run" when started from a build folder), **Open install folder**, **Check for updates**, **Fix connection problem…** (enabled when there is a problem or a warning), **Pause**, **Phone position…** (where the phone sits), **Start with Windows**, **Keep phone screen on while connected** (on by default; the phone screen stays lit, so mind the battery and screen burn-in; unplugging the cable restores the original setting), **Turn off phone USB debugging on exit**, **Install phone helper app…** (shown when the phone is ready), **언어 / Language**, and **Exit**.
+Right-click the tray icon: the version (marked "development run" when started from a build folder), **Open install folder**, **Check for updates**, **Fix connection problem…** (enabled when there is a problem or a warning), **Pause**, **Phone position…** (where the phone sits), **Start with Windows**, **Use USB cable connection (needs USB debugging)** (advanced, off by default; the next three items appear only while it is on), **Keep phone screen on while connected** (on by default; the phone screen stays lit, so mind the battery and screen burn-in; unplugging the cable restores the original setting), **Turn off phone USB debugging on exit**, **Install phone helper app…** (shown when the phone is ready), **언어 / Language**, and **Exit**.
 
 ### Start with Windows
 
@@ -95,9 +95,27 @@ Twinput does not start by itself unless you ask it to. Check **Start with Window
 
 It registers the installer's launcher (`%LocalAppData%\Twinput\Twinput.exe`) under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, so the path stays valid after updates. If you turn Twinput off in **Settings → Apps → Startup** (or Task Manager's Startup apps), the check mark disappears the next time you open the menu, and choosing the item turns it back on. Uninstalling removes the registration.
 
+### Language
+
+Twinput is available in English and Korean. By default it follows the Windows display language (Korean if Windows is set to Korean, English otherwise). To choose a language yourself, open **언어 / Language** in the tray menu and pick **Auto**, **한국어** or **English**. The choice is saved and applies immediately to the tray menu, the tooltip and any open window.
+
+## Advanced: USB cable connection (optional)
+
+The Twinput dongle is the normal connection. If you have no dongle, or prefer a cable, you can connect the phone with a USB cable instead. This needs **USB debugging** on the phone, and some banking and securities apps refuse to run while it is on, so the cable connection is **off by default**.
+
+1. In the tray menu choose **Use USB cable connection (needs USB debugging)**. Twinput warns you about USB debugging and banking apps and asks you to confirm. The choice is saved. (If you already used Twinput with a USB cable before this option existed, it is turned on once for you, so nothing stops working.)
+2. Set up the phone for the cable:
+
+   1. Open **Settings → About phone → Software information** and tap **Build number** 7 times to enable Developer options.
+   2. Open **Settings → Developer options** and turn on **USB debugging**. If it cannot be turned on, go to **Settings → Security and privacy → Auto Blocker** and turn off **Block commands by USB cable** (the menu names may differ by One UI version).
+   3. Connect the phone with a USB cable that can transfer data. On the phone, choose **Always allow from this computer** and tap **Allow** when asked "Allow USB debugging?".
+   4. *(Recommended)* Turn off the phone's **pointer acceleration**. With it on, fast mouse movements make the return to the laptop late. The app offers a button for this (see below), or turn it off in the phone's mouse settings (for example **Settings → General management → Mouse and trackpad**; the name may differ).
+
+3. While the cable connection is on, the USB-only tray items appear: **Keep phone screen on while connected**, **Turn off phone USB debugging on exit** and **Install phone helper app…**. They are hidden while it is off. Turning the option off again disconnects the cable link.
+
 ### Banking and securities apps (USB debugging)
 
-Many banking and securities apps refuse to run while **USB debugging** is on, and Twinput needs it on. There are two ways to deal with this; the first is automatic and recommended.
+Many banking and securities apps refuse to run while **USB debugging** is on, and the USB cable connection needs it on. There are two ways to deal with this; the first is automatic and recommended.
 
 #### Phone helper app (Twinput Companion, optional)
 
@@ -121,11 +139,9 @@ It does not do this when the app restarts to install an update (it must reconnec
 
 To use Twinput again, turn **USB debugging** back on in the phone's **Developer options** and allow the computer if the phone asks. If you would rather keep it on, uncheck **Turn off phone USB debugging on exit** in the tray menu; the choice is saved.
 
-### Language
-
-Twinput is available in English and Korean. By default it follows the Windows display language (Korean if Windows is set to Korean, English otherwise). To choose a language yourself, open **언어 / Language** in the tray menu and pick **Auto**, **한국어** or **English**. The choice is saved and applies immediately to the tray menu, the tooltip and any open window.
-
 ## Connection problems
+
+With the dongle, the help window tells you to plug it in and, the first time, to turn on the phone's Bluetooth and pair "Twinput". The USB-specific problems below (USB debugging off, not allowed, and so on) appear only while **Use USB cable connection** is on.
 
 If the phone cannot connect for a few seconds, Twinput shows a Windows notification with the cause (once per problem per attempt). Click it, double-click the tray icon, or use **Fix connection problem…** to open the help window. The window updates by itself as the situation changes and says "connected" once the phone is ready.
 
@@ -159,7 +175,7 @@ Before restarting for an update the app leaves phone mode and releases its hooks
 
 ## Limitations
 
-- USB cable for now. A wireless link (the Twinput Bluetooth dongle) is in development; when a dongle is plugged in but the phone is not connected, the help window tells you to turn on the phone's Bluetooth and pair "Twinput", or to use a USB cable. One phone at a time.
+- The normal connection is the Twinput dongle (Bluetooth). A USB cable connection is an advanced option (**Use USB cable connection**) because it needs USB debugging on the phone. When no dongle is plugged in, or the dongle is plugged in but the phone is not connected, the help window says what to do. One phone at a time.
 - Tested on the Galaxy Z Fold7 only. Folding and unfolding the phone while connected has not been measured.
 - The phone can be on any of the four sides of your monitors (**Phone position…**), but only on an edge, or part of an edge, that no other monitor touches, and there is one phone position per set of monitors. Moving the cursor through the phone position only works there; the rest of your screen edges behave as usual.
 - Phone mode uses Raw Input from a mouse. Precision touchpads may not report movement this way, so use an external mouse.

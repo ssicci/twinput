@@ -153,4 +153,14 @@ Twinput이 USB로 설치하고 설정까지 해 줍니다: USB 디버깅 설정�
 처음이라면 폰의 블루투스 설정에서 "Twinput"을 페어링하세요.
 폰을 노트북 가까이에 두세요.
 또는 USB 케이블로 연결하세요.</value></data>
+  <data name="Menu_UsbLink" xml:space="preserve"><value>USB 케이블 연결 사용 (USB 디버깅 필요)</value></data>
+  <data name="Menu_UsbLinkHint" xml:space="preserve"><value>고급 설정입니다. 폰의 USB 디버깅을 켜야 하고, 일부 은행·보안 앱은 켜져 있으면 실행을 거부합니다. 보통은 Twinput 동글로 연결합니다.</value></data>
+  <data name="Usb_Confirm" xml:space="preserve"><value>USB 케이블로 연결하려면 폰의 USB 디버깅을 켜야 합니다. 일부 은행·보안 앱은 USB 디버깅이 켜져 있으면 실행을 거부할 수 있습니다.
+
+USB 케이블 연결을 켤까요?</value></data>
+  <data name="Guide_NoDongle_Short" xml:space="preserve"><value>Twinput 동글을 꽂으세요</value></data>
+  <data name="Guide_NoDongle_Cause" xml:space="preserve"><value>Twinput 동글이 노트북에 꽂혀 있지 않습니다.</value></data>
+  <data name="Guide_NoDongle_Steps" xml:space="preserve"><value>Twinput 동글을 노트북의 USB 포트에 꽂으세요.
+이미 꽂혀 있다면 뺐다가 다시 꽂거나 다른 USB 포트에 꽂아 보세요.
+처음이라면 폰의 블루투스를 켜고, 폰의 블루투스 설정에서 "Twinput"을 페어링하세요.</value></data>
 </root>

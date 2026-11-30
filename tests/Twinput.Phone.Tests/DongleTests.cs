@@ -282,8 +282,15 @@ public class DonglePhoneLinkTests
 
 public class AutoPhoneLinkTests
 {
-    private sealed class FakeLink : IPhoneLink
+    private sealed class FakeLink : IPhoneLink, ISuspendableLink
     {
+        public int Starts;
+        public bool Suspended { get; set; }
+        public List<bool> KeepScreenOnSets = [];
+        public bool KeepScreenOn { get => KeepScreenOnSets.LastOrDefault(); set => KeepScreenOnSets.Add(value); }
+        public int Fixes;
+        public Task<bool> TryFixAsync(PhoneLinkFix fix) { Fixes++; return Task.FromResult(true); }
+        public CompanionState Companion => CompanionState.NotInstalled;
         private PhoneLinkState _state;
         public PhoneLinkState State => _state;
         public event Action<PhoneLinkState>? StateChanged;
@@ -294,7 +301,7 @@ public class AutoPhoneLinkTests
         public void Set(PhoneLinkState s) { _state = s; StateChanged?.Invoke(s); }
         public void SetDiagnosis(PhoneLinkProblem p) { Diagnosis = new(p, PhoneLinkWarnings.None, "adb"); DiagnosisChanged?.Invoke(Diagnosis); }
         public void RaiseExit(double r) => ExitRequested?.Invoke(r);
-        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task StartAsync(CancellationToken cancellationToken) { Starts++; return Task.CompletedTask; }
         public void Enter(double yRatio) => Calls.Add("enter");
         public void Leave() => Calls.Add("leave");
         public void SendMouse(int dx, int dy, PhoneMouseButtons buttons, int wheel) => Calls.Add($"mouse {dx}");
@@ -303,12 +310,12 @@ public class AutoPhoneLinkTests
     }
 
     private static (AutoPhoneLink Auto, DonglePhoneLinkTests.FakeConnection Conn, DonglePhoneLinkTests.FakeTransport T, DonglePhoneLink Dongle, FakeLink Adb)
-        Create(Func<((int, int), double?)?>? screen = null, PhoneScreenStore? store = null)
+        Create(Func<((int, int), double?)?>? screen = null, PhoneScreenStore? store = null, bool usb = true)
     {
         var t = new DonglePhoneLinkTests.FakeTransport();
         var dongle = new DonglePhoneLink(t, DonglePhoneLinkTests.FastOptions());
         var adb = new FakeLink();
-        var auto = new AutoPhoneLink(dongle, adb, screen ?? (() => null), store);
+        var auto = new AutoPhoneLink(dongle, adb, screen ?? (() => null), store) { UsbLinkEnabled = usb };
         return (auto, new DonglePhoneLinkTests.FakeConnection(), t, dongle, adb);
     }
 
@@ -420,5 +427,86 @@ public class AutoPhoneLinkTests
             Assert.Equal(new PhoneScreenStore.Entry(1968, 2184, 2.5), store.Load());
         }
         finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task Usb_link_is_off_by_default_and_never_starts_adb()
+    {
+        var (auto, _, _, _, adb) = Create(usb: false);
+        await using var _a = auto;
+        Assert.False(auto.UsbLinkEnabled);
+        Assert.True(adb.Suspended);
+        await auto.StartAsync(CancellationToken.None);
+        Assert.Equal(0, adb.Starts);
+        Assert.Equal(PhoneLinkProblem.NoDongle, auto.Diagnosis.Problem);
+
+        auto.KeepScreenOn = true;                       // remembered, not passed to adb
+        Assert.True(auto.KeepScreenOn);
+        Assert.Empty(adb.KeepScreenOnSets);
+        Assert.Equal(CompanionState.Unknown, auto.Companion);
+        Assert.False(await auto.TryFixAsync(PhoneLinkFix.Retry));
+        Assert.Equal(0, adb.Fixes);
+    }
+
+    [Fact]
+    public async Task With_the_usb_link_off_a_waiting_dongle_is_DongleNotConnected_whatever_adb_says()
+    {
+        var (auto, c, t, _, adb) = Create(usb: false);
+        await using var _a = auto;
+        adb.SetDiagnosis(PhoneLinkProblem.NoDevice);
+        adb.Set(PhoneLinkState.Ready);                  // stale or not, adb is ignored while the USB link is off
+        t.Next = c;
+        t.Ports = ["COM9"];
+        await auto.StartAsync(CancellationToken.None);
+        DonglePhoneLinkTests.WaitUntil(() => auto.State == PhoneLinkState.Connecting);
+        Assert.True(auto.UsingDongle);
+        Assert.Equal(PhoneLinkProblem.DongleNotConnected, auto.Diagnosis.Problem);
+    }
+
+    [Fact]
+    public async Task Usb_link_can_be_turned_on_and_off_while_running()
+    {
+        var (auto, _, _, _, adb) = Create(usb: false);
+        await using var _a = auto;
+        var states = new ConcurrentQueue<PhoneLinkState>();
+        auto.StateChanged += states.Enqueue;
+        await auto.StartAsync(CancellationToken.None);
+        auto.KeepScreenOn = true;
+
+        auto.UsbLinkEnabled = true;
+        DonglePhoneLinkTests.WaitUntil(() => adb.Starts == 1);
+        Assert.False(adb.Suspended);
+        Assert.Equal([true], adb.KeepScreenOnSets);     // applied when turned on
+        adb.Set(PhoneLinkState.Ready);
+        Assert.False(auto.UsingDongle);
+        Assert.Equal(PhoneLinkState.Ready, auto.State);
+
+        auto.UsbLinkEnabled = false;                    // phone mode ends: no dongle, so Disconnected
+        Assert.True(adb.Suspended);
+        Assert.True(auto.UsingDongle);
+        Assert.Equal(PhoneLinkState.Disconnected, auto.State);
+        Assert.Equal(PhoneLinkState.Disconnected, states.Last());
+        Assert.Equal(PhoneLinkProblem.NoDongle, auto.Diagnosis.Problem);
+
+        auto.UsbLinkEnabled = true;                     // resumed, not started a second time
+        Assert.False(adb.Suspended);
+        Assert.Equal(1, adb.Starts);
+        Assert.False(auto.UsingDongle);
+    }
+
+    [Fact]
+    public async Task Screen_size_is_learned_only_while_the_usb_link_is_on()
+    {
+        int asked = 0;
+        var (auto, _, _, dongle, adb) = Create(() => { asked++; return ((1000, 2000), 2.0); }, usb: false);
+        await using var _a = auto;
+        await auto.StartAsync(CancellationToken.None);
+        adb.Set(PhoneLinkState.Ready);
+        auto.SyncScreen();
+        Assert.Equal(0, asked);
+
+        auto.UsbLinkEnabled = true;
+        auto.SyncScreen();
+        DonglePhoneLinkTests.WaitUntil(() => dongle.ScreenSize == (1000, 2000));
     }
 }

@@ -36,9 +36,11 @@ internal sealed class TrayApp : ApplicationContext
     {
         _ = _ui.Handle;   // UI 스레드로 옮길 수 있게 핸들을 미리 만든다
         var settings = new SettingsStore(AppInfo.SettingsPath);
+        settings.EnsureUsbLinkDefault();   // 설정을 쓰는 다른 코드보다 먼저: 이전부터 쓰던 설치는 USB 연결을 켜 둔 채로 이어 간다
         L.SetLanguage(settings.Language);
 
         _link = PhoneLinkFactory.Create(args, Logger.Info);   // 조립 지점은 PhoneLinkFactory 한 곳
+        UsbLinkOption.Apply(_link, settings);
         KeepScreenOnOption.Apply(_link, settings);   // 링크를 만든 직후, 시작하기 전에 저장된 설정을 넣는다
         var screen = new Win32Screen();
         _controller = new ModeController(_link, screen, settings.Guard);
@@ -70,7 +72,9 @@ internal sealed class TrayApp : ApplicationContext
             ExitApp,
             () => ShowSlotForm(firstTime: false),
             () => settings.KeepScreenOn,
-            () => { KeepScreenOnOption.Toggle(_link, settings); trayMenu!.RefreshAutostart(); });
+            () => { KeepScreenOnOption.Toggle(_link, settings); trayMenu!.RefreshAutostart(); },
+            () => settings.UsbLinkEnabled,
+            () => ToggleUsbLink());
         // 언어가 바뀌면 메뉴, 툴팁, 열려 있는 창이 바로 바뀐다.
         L.Changed += () =>
         {
@@ -123,6 +127,21 @@ internal sealed class TrayApp : ApplicationContext
     }
 
     /// <summary>옛 PhoneEdge 가 설치되어 있으면 이름이 바뀌었다는 안내를 한 번만 보여 준다 (실행 중이면 먼저 종료하라는 말도 함께).</summary>
+    /// <summary>
+    /// "USB 케이블 연결 사용" 토글. 켤 때는 USB 디버깅을 켜야 하고 일부 은행·보안 앱이 실행을 거부할 수 있다는 것을 먼저 확인받는다.
+    /// (MessageBox 는 모달 대화상자라 모달리스 창의 DialogResult 문제와 무관하다.)
+    /// </summary>
+    private void ToggleUsbLink()
+    {
+        bool enable = !_settings.UsbLinkEnabled;
+        if (enable && MessageBox.Show(L.T("Usb_Confirm"), "Twinput", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK)
+            return;
+        UsbLinkOption.Set(_link, _settings, enable);
+        Logger.Info("USB 케이블 연결 사용 → " + enable);
+        _trayMenu?.RefreshAutostart();
+        RefreshTray();
+    }
+
     private void ShowLegacyNotice()
     {
         var m = Program.Migration;
@@ -407,7 +426,7 @@ internal sealed class TrayApp : ApplicationContext
 
     /// <summary>종료할 때 폰의 USB 디버깅을 끈다 (은행·증권 앱이 USB 디버깅이 켜져 있으면 실행을 거부한다). 최대 3초, 실패해도 종료는 계속.</summary>
     private void DisableUsbDebuggingOnExit(ExitReason reason)
-        => ExitPolicy.DisableUsbDebuggingIfNeeded(_link, reason, _settings.DisableUsbDebuggingOnExit, _updates.IsInstalled, Logger.Info);
+        => ExitPolicy.DisableUsbDebuggingIfNeeded(_link, reason, _settings.DisableUsbDebuggingOnExit && _settings.UsbLinkEnabled, _updates.IsInstalled, Logger.Info);
 
     protected override void Dispose(bool disposing)
     {

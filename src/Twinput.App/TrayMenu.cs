@@ -21,6 +21,8 @@ internal sealed class TrayMenu
     public ToolStripMenuItem AutostartItem { get; }
     public ToolStripMenuItem DisableDebuggingItem { get; }
     public ToolStripMenuItem KeepScreenOnItem { get; }
+    public ToolStripMenuItem UsbLinkItem { get; }
+    private readonly Func<bool> _usbLink;
     private readonly Func<bool> _keepScreenOn;
     public ToolStripMenuItem CompanionItem { get; }
     private readonly Func<CompanionState> _companionState;
@@ -36,7 +38,8 @@ internal sealed class TrayMenu
         Func<bool> disableDebuggingOnExit, Action onToggleDisableDebugging,
         Func<CompanionState> companionState, Action onCompanion,
         Action onCheckUpdate, Action onGuide, Action onTogglePause, Action<string> onLanguage, Action onExit,
-        Action? onPhoneSlot = null, Func<bool>? keepScreenOn = null, Action? onToggleKeepScreenOn = null)
+        Action? onPhoneSlot = null, Func<bool>? keepScreenOn = null, Action? onToggleKeepScreenOn = null,
+        Func<bool>? usbLinkEnabled = null, Action? onToggleUsbLink = null)
     {
         _autostartState = autostartState;
         _versionText = versionText;
@@ -46,6 +49,8 @@ internal sealed class TrayMenu
         _companionState = companionState;
         CompanionItem = new ToolStripMenuItem(null, null, (_, _) => onCompanion());
         _keepScreenOn = keepScreenOn ?? (() => true);
+        _usbLink = usbLinkEnabled ?? (() => true);
+        UsbLinkItem = new ToolStripMenuItem(null, null, (_, _) => onToggleUsbLink?.Invoke());
         KeepScreenOnItem = new ToolStripMenuItem(null, null, (_, _) => onToggleKeepScreenOn?.Invoke());
         DisableDebuggingItem = new ToolStripMenuItem(null, null, (_, _) => onToggleDisableDebugging());
         OpenFolder = new ToolStripMenuItem(null, null, (_, _) => onOpenFolder());
@@ -69,6 +74,7 @@ internal sealed class TrayMenu
         Strip.Items.Add(Pause);
         Strip.Items.Add(PhoneSlotItem);
         Strip.Items.Add(AutostartItem);
+        Strip.Items.Add(UsbLinkItem);
         Strip.Items.Add(KeepScreenOnItem);
         Strip.Items.Add(DisableDebuggingItem);
         Strip.Items.Add(CompanionItem);
@@ -89,6 +95,11 @@ internal sealed class TrayMenu
         AutostartItem.Checked = state == AutostartState.On;
         DisableDebuggingItem.Checked = _disableDebuggingOnExit();
         KeepScreenOnItem.Checked = _keepScreenOn();
+        // USB 전용 항목은 USB 케이블 연결이 꺼져 있으면 숨긴다 (기본 연결은 동글이다).
+        bool usb = _usbLink();
+        UsbLinkItem.Checked = usb;
+        KeepScreenOnItem.Visible = usb;
+        DisableDebuggingItem.Visible = usb;
         AutostartItem.ToolTipText = state == AutostartState.DisabledInWindows ? L.T("Menu_AutostartDisabledHint") : "";
     }
 
@@ -96,7 +107,7 @@ internal sealed class TrayMenu
     public void RefreshCompanion()
     {
         var m = CompanionMenuModel.For(_companionState(), _companionBusy);
-        CompanionItem.Visible = m.Visible;
+        CompanionItem.Visible = m.Visible && _usbLink();
         CompanionItem.Enabled = m.Enabled;
         CompanionItem.Checked = m.Checked;
         CompanionItem.Text = L.T(m.TextKey);
@@ -114,6 +125,8 @@ internal sealed class TrayMenu
         Version.Text = _versionText + (_installed ? "" : L.T("Menu_DevRun"));
         OpenFolder.Text = L.T("Menu_OpenFolder");
         AutostartItem.Text = L.T("Menu_Autostart") + (_installed ? "" : L.T("Menu_AutostartDevNote"));
+        UsbLinkItem.Text = L.T("Menu_UsbLink");
+        UsbLinkItem.ToolTipText = L.T("Menu_UsbLinkHint");
         KeepScreenOnItem.Text = L.T("Menu_KeepScreenOn");
         KeepScreenOnItem.ToolTipText = L.T("Menu_KeepScreenOnHint");
         DisableDebuggingItem.Text = L.T("Menu_DisableDebugging");

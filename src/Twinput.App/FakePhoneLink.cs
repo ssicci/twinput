@@ -20,6 +20,13 @@ public sealed class FakePhoneLink : IPhoneLink
 
     public FakePhoneLink(Action<string> log) => _log = log;
 
+    private volatile bool _usbLinkEnabled = true;
+    public bool UsbLinkEnabled
+    {
+        get => _usbLinkEnabled;
+        set { _usbLinkEnabled = value; _log($"[fake] USB 연결 사용 → {value}"); }
+    }
+
     private volatile bool _keepScreenOn;
     public bool KeepScreenOn
     {

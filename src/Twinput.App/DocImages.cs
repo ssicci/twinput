@@ -98,7 +98,7 @@ internal static class DocImages
         var menu = new TrayMenu("Twinput v0.4.0", installed: true, Language.Auto, () => { }, () => AutostartState.On, () => { },
             () => true, () => { },
             () => CompanionState.NotInstalled, () => { },
-            () => { }, () => { }, () => { }, _ => { }, () => { });
+            () => { }, () => { }, () => { }, _ => { }, () => { }, usbLinkEnabled: () => false);   // 기본(동글) 상태: USB 전용 항목은 숨겨진다
         menu.Guide.Enabled = true;
         var strip = menu.Strip;
         strip.CreateControl();

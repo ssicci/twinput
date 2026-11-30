@@ -108,6 +108,8 @@ public sealed class SettingsStore
         public bool? LegacyNoticeShown { get; set; }
         /// <summary>연결된 동안 폰 화면 켜짐 유지. 없으면 켜짐(기본).</summary>
         public bool? KeepScreenOn { get; set; }
+        /// <summary>USB 케이블 연결(USB 디버깅 필요) 사용. 없으면 꺼짐(기본) — 기본 연결은 동글이다.</summary>
+        public bool? UsbLinkEnabled { get; set; }
         /// <summary>0.6 의 폰 위치("right"/"left"). 0.7 은 처음 실행할 때 프로필로 옮기고 지운다.</summary>
         public string? PhoneSide { get; set; }
         /// <summary>모니터 구성마다 기억한 폰 자리.</summary>
@@ -152,6 +154,28 @@ public sealed class SettingsStore
             var def = EntryGuard.Default;
             return g == null ? def : new EntryGuard(g.CornerRatio ?? def.CornerRatio, g.PushCounts ?? def.PushCounts, g.IdleResetMs ?? def.IdleResetMs).Clamped();
         }
+    }
+
+    /// <summary>USB 케이블 연결을 쓸지 (고급 설정). 새 설치의 기본값은 false.</summary>
+    public bool UsbLinkEnabled
+    {
+        get => Read().UsbLinkEnabled ?? false;
+        set { var d = Read(); d.UsbLinkEnabled = value; Write(d); }
+    }
+
+    /// <summary>
+    /// 처음 한 번 값을 정해 저장한다. 새 설치(settings.json 이 없음)는 꺼짐, 이 기능이 생기기 전부터 쓰던 설치(파일이 이미 있음)는
+    /// 지금까지 USB 로 쓰고 있었으므로 켜짐으로 저장해 갑자기 끊기지 않게 한다. 이미 값이 있으면 아무것도 하지 않는다.
+    /// 설정을 쓰는 다른 코드보다 먼저 한 번 불러야 한다 (먼저 쓰면 새 설치도 "이미 있던 파일"로 보인다).
+    /// </summary>
+    public bool EnsureUsbLinkDefault()
+    {
+        bool existed = File.Exists(_path);
+        var d = Read();
+        if (d.UsbLinkEnabled is { } v) return v;
+        d.UsbLinkEnabled = existed;
+        Write(d);
+        return existed;
     }
 
     /// <summary>연결된 동안 폰 화면을 켜 둘지. 기본값 true.</summary>

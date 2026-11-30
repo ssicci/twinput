@@ -153,4 +153,14 @@ Twinput installs it over USB and sets it up for you: it gives the app permission
 The first time, open the phone's Bluetooth settings and pair "Twinput".
 Keep the phone close to the laptop.
 Or connect the phone with a USB cable instead.</value></data>
+  <data name="Menu_UsbLink" xml:space="preserve"><value>Use USB cable connection (needs USB debugging)</value></data>
+  <data name="Menu_UsbLinkHint" xml:space="preserve"><value>Advanced. The phone's USB debugging must be on, and some banking and security apps refuse to run while it is on. The Twinput dongle is the normal connection.</value></data>
+  <data name="Usb_Confirm" xml:space="preserve"><value>Using a USB cable means turning on USB debugging on the phone. Some banking and security apps refuse to run while USB debugging is on.
+
+Turn on USB cable connection?</value></data>
+  <data name="Guide_NoDongle_Short" xml:space="preserve"><value>Plug in the Twinput dongle</value></data>
+  <data name="Guide_NoDongle_Cause" xml:space="preserve"><value>The Twinput dongle is not plugged into the laptop.</value></data>
+  <data name="Guide_NoDongle_Steps" xml:space="preserve"><value>Plug the Twinput dongle into a USB port of the laptop.
+If it is already plugged in, unplug it and plug it in again, or try another USB port.
+The first time, turn on the phone's Bluetooth and pair "Twinput" in the phone's Bluetooth settings.</value></data>
 </root>

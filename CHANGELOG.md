@@ -7,11 +7,17 @@ Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `-
 
 ### Added
 - Help for the wireless dongle: when the Twinput dongle is plugged in but the phone is not connected over Bluetooth (and no USB cable is connected), the connection help window and notification now say to turn on the phone's Bluetooth, pair "Twinput" the first time, or use a USB cable.
+- **The Twinput dongle is now the normal connection.** The USB cable connection needs USB debugging on the phone, which some banking and security apps refuse to run with, so it is now an **advanced option**: tray menu → **Use USB cable connection (needs USB debugging)**, off by default for new installs. Turning it on shows a warning about USB debugging and banking apps. If you already used Twinput with a USB cable, the option is turned on once for you so nothing stops working.
+- While the cable connection is off, the USB-only tray items (**Keep phone screen on while connected**, **Turn off phone USB debugging on exit**, **Install phone helper app…**) are hidden.
+- New help message when no dongle is plugged in: plug the Twinput dongle into a USB port (it does not mention USB debugging).
 
 ---
 
 ### 추가
 - 무선 동글 안내: Twinput 동글은 꽂혀 있는데 폰이 블루투스로 연결되지 않았고 USB 케이블도 없으면, 연결 문제 안내 창과 알림이 폰의 블루투스를 켜고, 처음이면 "Twinput"을 페어링하고, 또는 USB 케이블을 쓰라고 알려 줍니다.
+- **이제 Twinput 동글이 기본 연결입니다.** USB 케이블 연결은 폰의 USB 디버깅이 필요한데 일부 은행·보안 앱이 이를 켜 두면 실행을 거부하므로 **고급 옵션**이 되었습니다. 트레이 메뉴 → **USB 케이블 연결 사용 (USB 디버깅 필요)**이며 새 설치는 꺼져 있습니다. 켤 때 USB 디버깅과 은행 앱에 대한 경고가 나옵니다. 이미 USB 케이블로 쓰고 있었다면 아무것도 끊기지 않도록 처음 한 번 저절로 켜집니다.
+- 케이블 연결이 꺼져 있으면 USB 전용 트레이 항목(**연결된 동안 폰 화면 켜짐 유지**, **종료할 때 폰 USB 디버깅 끄기**, **폰 도우미 앱 설치…**)이 숨겨집니다.
+- 동글이 꽂혀 있지 않을 때의 새 안내: Twinput 동글을 USB 포트에 꽂으세요(USB 디버깅 이야기는 하지 않습니다).
 
 ## [0.9.0] - 2026-11-30
 
