@@ -33,4 +33,37 @@
     <None Include="twinput-mcp.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!--
+    Helper\UiDump.java → tools\twinput-uidump.jar (dex), the fast element-list dumper run on the phone with app_process.
+    Built only when an Android SDK (ANDROID_HOME, or %LOCALAPPDATA%\Android\Sdk) and javac are available; without it the
+    server falls back to `uiautomator dump`.
+  -->
+  <PropertyGroup>
+    <AndroidSdkDir Condition="'$(AndroidSdkDir)' == '' and '$(ANDROID_HOME)' != ''">$(ANDROID_HOME)</AndroidSdkDir>
+    <AndroidSdkDir Condition="'$(AndroidSdkDir)' == ''">$(LOCALAPPDATA)\Android\Sdk</AndroidSdkDir>
+    <UiDumpOut>$(MSBuildProjectDirectory)\obj\uidump\</UiDumpOut>
+    <UiDumpJar>$(UiDumpOut)twinput-uidump.jar</UiDumpJar>
+  </PropertyGroup>
+
+  <Target Name="BuildUiDumpHelper" BeforeTargets="AssignTargetPaths" Inputs="Helper\UiDump.java" Outputs="$(UiDumpJar)">
+    <ItemGroup>
+      <_D8 Include="$(AndroidSdkDir)\build-tools\*\d8.bat" />
+      <_AndroidJar Include="$(AndroidSdkDir)\platforms\android-3*\android.jar" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_D8Path>%(_D8.FullPath)</_D8Path>
+      <_AndroidJarPath>%(_AndroidJar.FullPath)</_AndroidJarPath>
+    </PropertyGroup>
+    <Message Importance="high" Text="UiDump helper skipped: no Android SDK build-tools/platform under $(AndroidSdkDir)" Condition="'$(_D8Path)' == '' or '$(_AndroidJarPath)' == ''" />
+    <MakeDir Directories="$(UiDumpOut)classes" Condition="'$(_D8Path)' != '' and '$(_AndroidJarPath)' != ''" />
+    <Exec Condition="'$(_D8Path)' != '' and '$(_AndroidJarPath)' != ''" ContinueOnError="true"
+          Command="javac --release 11 -nowarn -cp &quot;$(_AndroidJarPath)&quot; -d &quot;$(UiDumpOut)classes&quot; Helper\UiDump.java &amp;&amp; &quot;$(_D8Path)&quot; --release --min-api 30 --lib &quot;$(_AndroidJarPath)&quot; --output &quot;$(UiDumpJar)&quot; &quot;$(UiDumpOut)classes\io\github\ssicci\twinput\mcp\UiDump.class&quot;" />
+  </Target>
+
+  <Target Name="IncludeUiDumpHelper" AfterTargets="BuildUiDumpHelper" Condition="Exists('$(UiDumpJar)')">
+    <ItemGroup>
+      <None Include="$(UiDumpJar)" Link="tools\twinput-uidump.jar" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
 </Project>

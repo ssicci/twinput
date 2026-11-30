@@ -149,6 +149,33 @@ internal static partial class PhoneParsers
         return result;
     }
 
+    /// <summary>`cmd wifi status` → (enabled, connected network name or null).</summary>
+    public static (bool? Enabled, string? Network) ParseWifi(string text)
+    {
+        bool? enabled = text.Contains("Wifi is enabled", StringComparison.Ordinal) ? true
+            : text.Contains("Wifi is disabled", StringComparison.Ordinal) ? false : null;
+        var m = Regex.Match(text, @"(?:connected to|SSID:) ""([^""]+)""");
+        string? name = m.Success && !m.Groups[1].Value.Contains("unknown ssid", StringComparison.OrdinalIgnoreCase) ? m.Groups[1].Value : null;
+        return (enabled, name);
+    }
+
+    /// <summary>"AudioManager.getStreamVolume(3) -> 6" and "getStreamMaxVolume(3) -> 15" → (6, 15).</summary>
+    public static (int Level, int Max)? ParseVolume(string text, int stream)
+    {
+        var v = Regex.Match(text, $@"getStreamVolume\({stream}\) -> (\d+)");
+        var max = Regex.Match(text, $@"getStreamMaxVolume\({stream}\) -> (\d+)");
+        return v.Success && max.Success
+            ? (int.Parse(v.Groups[1].Value, CultureInfo.InvariantCulture), int.Parse(max.Groups[1].Value, CultureInfo.InvariantCulture))
+            : null;
+    }
+
+    /// <summary>"KEY=value" lines printed by the status command (e.g. "BT=1").</summary>
+    public static string? ParseTagged(string text, string key)
+    {
+        var m = Regex.Match(text, $@"(?m)^{Regex.Escape(key)}=(.*?)\s*$");
+        return m.Success ? m.Groups[1].Value : null;
+    }
+
     /// <summary>`dumpsys window` → whether the lock screen (keyguard) is showing (isKeyguardShowing=true|false).</summary>
     public static bool? ParseKeyguardShowing(string dumpsysWindow)
     {

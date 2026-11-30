@@ -37,7 +37,7 @@ internal static partial class UiTree
             string cls = e.GetAttribute("class");
             nodes.Add(new UiNode(e.GetAttribute("text"), e.GetAttribute("content-desc"), e.GetAttribute("resource-id"), cls,
                 e.GetAttribute("package"), B("clickable"), B("long-clickable"), B("scrollable"),
-                cls.EndsWith("EditText", StringComparison.Ordinal), B("checked"), B("checkable"), B("focused"),
+                cls.EndsWith("EditText", StringComparison.Ordinal) || B("editable"), B("checked"), B("checkable"), B("focused"),
                 I(1), I(2), I(3), I(4)));
         }
         return nodes;

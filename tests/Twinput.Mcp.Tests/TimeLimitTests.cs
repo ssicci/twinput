@@ -51,6 +51,7 @@ public sealed class TimeLimitTests : IDisposable
         File.WriteAllText(config, """{ "defaultDisplay": "main" }""");
         Environment.SetEnvironmentVariable("TWINPUT_ADB", adb);
         Environment.SetEnvironmentVariable("TWINPUT_MCP_CONFIG", config);
+        Environment.SetEnvironmentVariable("TWINPUT_MCP_STATE_DIR", _dir); // keep-awake file and call log stay in the temp folder
         Environment.SetEnvironmentVariable("FAKE_LOCKED", null);
     }
 
@@ -58,6 +59,7 @@ public sealed class TimeLimitTests : IDisposable
     {
         Environment.SetEnvironmentVariable("TWINPUT_ADB", null);
         Environment.SetEnvironmentVariable("TWINPUT_MCP_CONFIG", null);
+        Environment.SetEnvironmentVariable("TWINPUT_MCP_STATE_DIR", null);
         Environment.SetEnvironmentVariable("FAKE_LOCKED", null);
         try { Directory.Delete(_dir, true); } catch { }
     }

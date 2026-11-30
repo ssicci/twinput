@@ -27,6 +27,8 @@ public sealed class PhoneSession : IAsyncDisposable
     public string ConfigSource { get; }
     private readonly Adb _adb;
     private readonly string? _serverPath;
+    private readonly string? _uiDumpPath = Environment.GetEnvironmentVariable("TWINPUT_MCP_NO_HELPER") == "1" ? null : Adb.LocateTool("twinput-uidump.jar");
+    private readonly KeepAwake? _keepAwake;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private ScrcpyChannel? _virtual, _mainText;
     private string? _virtualCaptureId;
@@ -46,6 +48,7 @@ public sealed class PhoneSession : IAsyncDisposable
         _current = Config.DefaultDisplay.Equals("main", StringComparison.OrdinalIgnoreCase) ? "main" : "virtual";
         _adb = new Adb(Adb.Locate());
         _serverPath = Adb.LocateScrcpyServer();
+        if (_serverPath != null) _keepAwake = new KeepAwake(_adb, _serverPath, Log);
         Log($"adb: {_adb.AdbPath}; scrcpy-server: {_serverPath ?? "not found (AI display and typing unavailable)"}; config: {ConfigSource}");
     }
 
@@ -54,6 +57,7 @@ public sealed class PhoneSession : IAsyncDisposable
     /// <summary>One operation at a time; waiting for the previous one is part of the budget.</summary>
     private async Task<T> Locked<T>(Func<Task<T>> body, CancellationToken ct)
     {
+        _keepAwake?.Touch(); // the screen must not time out and lock while the AI works
         var wait = Budget.Cap(TimeSpan.FromSeconds(5), Reserve);
         if (!await _gate.WaitAsync(wait, ct).ConfigureAwait(false))
             throw new PhoneException("The previous phone command has not finished yet; try again in a moment.");
@@ -175,10 +179,63 @@ public sealed class PhoneSession : IAsyncDisposable
     /// something keeps animating (a long-press menu, a video) it would wait about 11 s, so it is cut off and the phone-side
     /// process is stopped so it cannot get in the way of the next dump.
     /// </summary>
+    public const string HelperDevicePath = "/data/local/tmp/twinput-uidump.jar";
+    private const string HelperClass = "io.github.ssicci.twinput.mcp.UiDump";
+    private bool _helperPushed;
+
+    /// <summary>
+    /// Element list through the bundled dex helper (Helper/UiDump.java): reads the accessibility tree of the target
+    /// display right away (about 0.65 s measured, against 2.2 s and more for uiautomator), with no wait for an idle
+    /// screen and no need for input focus. <c>FallBack</c> is true when the helper itself is unusable on this phone, so
+    /// the caller tries uiautomator.
+    /// </summary>
+    private async Task<(List<UiNode> Items, string? Problem, bool FallBack)> HelperElementsAsync(Target t, int w, int h, CancellationToken ct)
+    {
+        try
+        {
+            if (!_helperPushed)
+            {
+                string serial = await _adb.SerialAsync(ct).ConfigureAwait(false);
+                var (code, outp) = await _adb.RunRawAsync(["-s", serial, "push", _uiDumpPath!, HelperDevicePath], TimeSpan.FromSeconds(2), ct, "push element-list helper").ConfigureAwait(false);
+                if (code != 0) { Log("helper push failed: " + outp.Trim()); return ([], null, true); }
+                _helperPushed = true;
+            }
+            var limit = Budget.Cap(TimeSpan.FromSeconds(3), Reserve);
+            string xml;
+            try
+            {
+                xml = await _adb.RunAsync(["exec-out", $"CLASSPATH={HelperDevicePath} app_process / {HelperClass} {t.DisplayId}"], ct, limit.TotalSeconds, "element-list helper").ConfigureAwait(false);
+            }
+            catch (StepTimeoutException)
+            {
+                _uiautomatorCleanup = Budget.Unbudgeted(async () =>
+                {
+                    try { await _adb.ShellAsync($"pkill -f {HelperClass}", CancellationToken.None, 2, "stop element-list helper").ConfigureAwait(false); }
+                    catch (Exception e) { Log("could not stop the element-list helper: " + e.Message); }
+                });
+                return ([], $"element list timed out after {limit.TotalSeconds:F1} s", false);
+            }
+            if (!xml.Contains("<hierarchy", StringComparison.Ordinal))
+            {
+                if (xml.Contains("ClassNotFound", StringComparison.Ordinal) || xml.Contains("does not exist", StringComparison.Ordinal)) _helperPushed = false;
+                Log("element-list helper failed, using uiautomator: " + xml.Trim()[..Math.Min(300, xml.Trim().Length)]);
+                return ([], null, true);
+            }
+            return (UiTree.Interesting(UiTree.Parse(xml), w, h), null, false);
+        }
+        catch (FormatException e) { return ([], "could not parse the element list: " + e.Message, false); }
+        catch (System.Xml.XmlException e) { return ([], "could not parse the element list: " + e.Message, false); }
+    }
+
     private async Task<(List<UiNode> Items, string? Problem)> ElementsAsync(Target t, PhoneState state, string? topPackage, int w, int h, TimeSpan keepForImage, CancellationToken ct)
     {
         if (_uiautomatorCleanup is { IsCompleted: false } cleanup)
             try { await cleanup.WaitAsync(Budget.Cap(TimeSpan.FromSeconds(1)), ct).ConfigureAwait(false); } catch (TimeoutException) { }
+        if (_uiDumpPath != null && Budget.Has(TimeSpan.FromMilliseconds(800)))
+        {
+            var (items, problem, fallBack) = await HelperElementsAsync(t, w, h, ct).ConfigureAwait(false);
+            if (!fallBack) return (items, problem);
+        }
         if (!Budget.Has(TimeSpan.FromSeconds(1.2) + keepForImage))
             return ([], "element list skipped: not enough time left in this call");
         await FocusAsync(t, state, w, h, ct).ConfigureAwait(false);
@@ -324,6 +381,13 @@ public sealed class PhoneSession : IAsyncDisposable
             catch (StepTimeoutException) { }
             if (after is { Locked: true } && !allowWhenLocked) done += " The phone is now locked.";
             var (result, items) = await ObserveAsync(t, after, includeImage, true, done, ct).ConfigureAwait(false);
+            // The fast helper does not wait for the screen to settle, so an unchanged list may just be too early:
+            // look once more before saying the action had no effect.
+            if (s.Items.Count > 0 && items.Count > 0 && UiTree.SameScreen(s.Items, items) && Budget.Has(TimeSpan.FromSeconds(1.6)))
+            {
+                await Budget.Delay(400, ct).ConfigureAwait(false);
+                (result, items) = await ObserveAsync(t, null, includeImage, true, done, ct).ConfigureAwait(false);
+            }
             if (s.Items.Count > 0 && items.Count > 0 && UiTree.SameScreen(s.Items, items))
                 result = result with
                 {
@@ -526,16 +590,34 @@ public sealed class PhoneSession : IAsyncDisposable
 
     // ---------------- status ----------------
 
+    /// <summary>One adb call for the common status questions (about 0.4 s measured).</summary>
+    private const string StatusCommand =
+        "echo MAKER=$(getprop ro.product.manufacturer); echo MODEL=$(getprop ro.product.model); " +
+        "echo ANDROID=$(getprop ro.build.version.release); dumpsys battery | head -20; cmd wifi status | head -12; " +
+        "echo BT=$(settings get global bluetooth_on); echo AIRPLANE=$(settings get global airplane_mode_on); " +
+        "cmd audio get-stream-volume 3; cmd audio get-max-volume 3; cmd audio get-stream-volume 2; cmd audio get-max-volume 2";
+
     public Task<PhoneResult> StatusAsync(CancellationToken ct) => Locked(async () =>
     {
-        var info = _adb.ShellAsync("getprop ro.product.manufacturer; getprop ro.product.model; getprop ro.build.version.release; dumpsys battery | head -20", ct, 3, "device info");
+        var info = _adb.ShellAsync(StatusCommand, ct, 3, "device status");
         var state = await StateAsync(ct).ConfigureAwait(false);
         string text = await info.ConfigureAwait(false);
-        var lines = text.Split('\n').Select(l => l.Trim()).ToArray();
         var b = PhoneParsers.ParseBattery(text);
         var sb = new StringBuilder("Connected over USB (adb).\n");
-        if (lines.Length >= 3) sb.Append($"Device: {lines[0]} {lines[1]}, Android {lines[2]}\n");
+        sb.Append($"Device: {PhoneParsers.ParseTagged(text, "MAKER")} {PhoneParsers.ParseTagged(text, "MODEL")}, Android {PhoneParsers.ParseTagged(text, "ANDROID")}\n");
         sb.Append(b == null ? "Battery: unknown\n" : $"Battery: {b.Level}% ({b.Status}, {b.Power})\n");
+        var (wifiOn, network) = PhoneParsers.ParseWifi(text);
+        sb.Append("Wi-Fi: ").Append(wifiOn switch
+        {
+            true => network != null ? $"on, connected to \"{network}\"" : "on, not connected",
+            false => "off",
+            _ => "unknown",
+        }).Append('\n');
+        sb.Append("Bluetooth: ").Append(PhoneParsers.ParseTagged(text, "BT") switch { "1" => "on", "0" => "off", _ => "unknown" }).Append('\n');
+        sb.Append("Airplane mode: ").Append(PhoneParsers.ParseTagged(text, "AIRPLANE") switch { "1" => "on", "0" => "off", _ => "unknown" }).Append('\n');
+        var media = PhoneParsers.ParseVolume(text, 3);
+        var ring = PhoneParsers.ParseVolume(text, 2);
+        sb.Append($"Volume: media {(media is { } mv ? $"{mv.Level}/{mv.Max}" : "unknown")}, ring {(ring is { } rv ? $"{rv.Level}/{rv.Max}" : "unknown")}\n");
         sb.Append("Phone screen: ").Append(state.Awake switch { true => "on", false => "off", _ => "unknown" })
           .Append(state.KeyguardShowing == true ? ", locked" : "").Append('\n');
         if (state.Locked) sb.Append(PhoneState.LockedMessage).Append('\n');
@@ -562,6 +644,7 @@ public sealed class PhoneSession : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (_keepAwake != null) await _keepAwake.DisposeAsync().ConfigureAwait(false);
         if (_virtual != null) await _virtual.DisposeAsync().ConfigureAwait(false);
         if (_mainText != null) await _mainText.DisposeAsync().ConfigureAwait(false);
     }

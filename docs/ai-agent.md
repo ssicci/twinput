@@ -66,7 +66,7 @@ Most tools take `display` (`"virtual"`, the default, or `"main"`). Actions also 
 | `phone_open_settings` | Open a settings screen directly: battery, wifi, bluetooth, hotspot, display, sound, notifications, apps, app_details, location and more. |
 | `phone_show_to_user` | Move the app open on the hidden screen to your screen, keeping its current page. If the app cannot be moved, it is started on your screen instead. |
 | `phone_list_apps` | List launchable apps (label and package). |
-| `phone_status` | Connection, model, Android version, battery, screen state, the app on your screen and on the hidden screen. |
+| `phone_status` | Answers status questions without opening any screen: battery level and charging, Wi-Fi on/off and network name, Bluetooth, airplane mode, media and ring volume, screen on/off and locked, model, Android version, and the app on your screen and on the hidden screen. |
 
 Every action waits for the screen to settle and returns the new element list, so the assistant rarely needs a separate look. If the list is identical to the one before the action, the result says the screen did not change, and the assistant is told not to repeat the action but to tell you what happened. The server's instructions tell it to read the element list first and ask for an image only when the list is not enough. All coordinates are in screenshot pixels, and element centers in the list use the same pixels.
 
@@ -76,7 +76,11 @@ Every action waits for the screen to settle and returns the new element list, so
 
 - apps start with `am start --display`, as a separate task (`MULTIPLE_TASK`), so an app you have open is not pulled off your screen;
 - taps and keys go there with `input -d`, and screenshots come from `screencap -d`;
-- the element list comes from `uiautomator dump`.
+- the element list comes from a small helper (see below), or from `uiautomator dump` when the helper is missing.
+
+**The element list.** The build includes `tools	winput-uidump.jar`, a dex file compiled from `src/Twinput.Mcp/Helper/UiDump.java` when an Android SDK and a JDK are found (`ANDROID_HOME` or `%LOCALAPPDATA%\Android\Sdk`). The server copies it to the phone and runs it with `app_process`. It reads the accessibility tree of the requested display at once. It does not wait for the screen to go idle as `uiautomator dump` does, and it does not need input focus. It reads every app window on that display, so both panes of a split screen are listed. Measured on the test phone: about 0.6 s per list, against about 2.5 s for `uiautomator dump`. It connects without switching off accessibility services you use (such as a screen reader); plain `uiautomator` turns them off while it runs. Without the SDK the jar is not built, and the server uses `uiautomator dump` (`TWINPUT_MCP_NO_HELPER=1` forces that).
+
+**Keeping the screen on.** While the assistant works, and for 2 minutes after its last call, the server keeps the phone screen from timing out and locking. It runs a small scrcpy-server instance with `stay_awake`. That sets the system setting `stay_on_while_plugged_in`, and scrcpy's own clean-up process on the phone puts the previous value back when the instance ends, whatever the reason: stopped, the PC process killed, or the cable pulled. As a second safeguard, the previous value is also saved in `%LOCALAPPDATA%\Twinput.Mcp\mcp-stay-awake.json`. If the setting is still on at the next start (for example, the phone rebooted meanwhile), it is put back then. Your setting is never changed for good. This only prevents the screen from timing out; it does not wake a screen that is already off or unlock the phone.
 
 The display is phone-sized (at most 1080x2160) and never larger than your main screen. uiautomator clips element bounds to the main screen's size; on a test phone, elements below the main screen's height came back with empty bounds. That also means a two-pane layout on an unfolded foldable shows up as the normal one-pane phone layout here, with every element listed.
 
@@ -100,7 +104,8 @@ The display is phone-sized (at most 1080x2160) and never larger than your main s
 The phone reacts to almost everything within 5 seconds, so **every tool call answers within 5 seconds**. The call returns whatever it has by then, and says what did not fit:
 
 - Every adb command and every wait inside a call gets only what is left of those 5 seconds. A command that runs out is killed, together with its child processes.
-- The element list is the slow part. `uiautomator dump` first waits for the screen to stop changing; while a long-press menu, an animation or a video keeps it busy, it would wait about 11 seconds. The server cuts it off and stops the leftover process on the phone. It then sends a screenshot instead, with a note such as "element list timed out after 3.6 s: the screen did not settle".
+- The element list is the slow part when the helper is missing. `uiautomator dump` first waits for the screen to stop changing; while a long-press menu, an animation or a video keeps it busy, it would wait about 11 seconds. The server cuts it off and stops the leftover process on the phone. A screenshot taken at the same time is sent instead, with a note such as "element list timed out after 3.6 s: the screen did not settle".
+- Because the helper does not wait for the screen to settle, an element list that looks unchanged right after an action is read once more before the result says "the screen did not change".
 - If a call somehow runs past the limit anyway, the server answers with a timeout message and cleans up in the background.
 - The AI display and the app list take a few seconds to start the first time. They start in the background, and a call that comes too early says "starting, call again".
 
@@ -108,11 +113,16 @@ The phone reacts to almost everything within 5 seconds, so **every tool call ans
 
 When the lock screen is showing or the phone screen is off, every action is refused with: "The phone is locked (or its screen is off). The user must unlock it; do not try to unlock it yourself, and do not report the action as done." `phone_status` and `phone_screen` report the same state, and the server instructions tell the assistant to stop and ask you. Waking the screen (`phone_key wake`) and the volume keys stay allowed.
 
+## Call log
+
+Each tool call adds one line to `%LOCALAPPDATA%\Twinput.Mcp\mcp-calls.log`: time, tool, duration, error or not, and any timeout or lock note. Arguments and screen content are never written. Use it to trace reports such as "a call never answered". The file is kept under 1 MB.
+
 ## Limits
 
-- **Focus is shared.** Android keeps one input focus for all displays, and uiautomator reads only the focused window. Before reading the hidden screen, the server sends a touch-down followed by a cancel to its center. That moves focus to it without clicking anything. If you are typing on the phone at that moment, your keyboard may close until you tap your field again. The server also checks that the element list it got belongs to the right screen, and says so when it does not.
+- **Focus is shared (only without the helper).** Android keeps one input focus for all displays, and `uiautomator dump` reads only the focused window. In that case, before reading the hidden screen, the server sends a touch-down followed by a cancel to its center. That moves focus to it without clicking anything. If you are typing on the phone at that moment, your keyboard may close until you tap your field again. The server also checks that the element list it got belongs to the right screen, and says so when it does not.
 - **The "copied" message appears on your screen.** Pasting non-ASCII text makes the phone show a short "copied" toast on your screen, even when the paste happens on the hidden screen. scrcpy-server sets the clipboard through the normal clipboard service and offers no way to suppress it. ASCII text avoids it.
-- **Speed.** Each action takes about 3-4 s on the test phone. Most of that is `uiautomator dump` itself (about 2.2 s even on a still screen: it starts a Java process and waits for the screen to go idle). Asking for an image adds about 0.5 s.
+- **Speed.** With the helper, an element list takes about 0.6 s, a key or tap with its new list about 1.2 s, and starting an app about 1.6-2.2 s. Without it, every list costs about 2.5 s (`uiautomator dump` starts a Java process and waits for an idle screen). Asking for an image adds about 0.5 s.
+- **The assistant's manners.** The server instructions ask it to answer status questions from `phone_status` instead of opening screens. They also ask it to leave your own dialogs, tabs and unfinished work alone, and to use a new tab or screen instead.
 - **Main screen.** With `display: "main"`, a two-pane layout (for example Settings on an unfolded foldable) lists only the focused pane. While a video or animation keeps your screen busy, the element list can be unavailable; the screenshot still works, and the server says why.
 - **What gets closed.** Apps on the hidden screen are closed when the server stops. `phone_show_to_user` first tries to move the app with its current page (`am display move-stack`); when that is refused, it starts the app fresh on your screen.
 - **Not for the assistant.** A locked phone with a PIN or pattern must be unlocked by you.

@@ -18,7 +18,7 @@ namespace Twinput.Mcp;
 /// starting, so pushing to the tray app's path while that app starts could break it. No UHID devices are created and
 /// clipboard auto-sync is off.
 /// </summary>
-internal sealed class ScrcpyChannel(Adb adb, string serverPath, Action<string> log, (int W, int H, int Dpi)? virtualDisplay) : IAsyncDisposable
+internal sealed class ScrcpyChannel(Adb adb, string serverPath, Action<string> log, (int W, int H, int Dpi)? virtualDisplay, bool stayAwake = false) : IAsyncDisposable
 {
     public const string ServerVersion = "5.0.1";
     public const string DevicePath = "/data/local/tmp/twinput-mcp-scrcpy-server.jar";
@@ -155,6 +155,9 @@ internal sealed class ScrcpyChannel(Adb adb, string serverPath, Action<string> l
                 "send_frame_meta=false", "vd_destroy_content=true"]);
         else
             args.Add("video=false");
+        // stay_awake: the server sets stay_on_while_plugged_in and its separate clean-up process puts the old value
+        // back when the server ends for any reason (the PC side closing the socket included).
+        if (stayAwake) args.Add("stay_awake=true");
 
         _displayId = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         _server = await adb.StartLongAsync(args, line =>

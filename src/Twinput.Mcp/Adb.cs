@@ -40,11 +40,14 @@ internal sealed class Adb
     }
 
     /// <summary>Same search for tools\scrcpy-server.</summary>
-    public static string? LocateScrcpyServer()
+    public static string? LocateScrcpyServer() => LocateTool("scrcpy-server");
+
+    /// <summary>A file in tools\ next to the exe or in a parent folder (the repository when run from bin\).</summary>
+    public static string? LocateTool(string name)
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
         {
-            string p = Path.Combine(d.FullName, "tools", "scrcpy-server");
+            string p = Path.Combine(d.FullName, "tools", name);
             if (File.Exists(p)) return p;
         }
         return null;

@@ -28,6 +28,9 @@ public sealed class PhoneTools
         "phone_show_to_user." + Confirm +
         " Every call answers within 5 seconds with whatever it had by then; a note says what timed out (for example " +
         "the element list while a menu or animation keeps the screen busy) and a screenshot is included instead. " +
+        "For status questions (battery, charging, Wi-Fi, Bluetooth, airplane mode, volume, screen) answer from " +
+        "phone_status instead of opening screens. When an app opens with the user's own dialog, tab or unfinished work " +
+        "on it, do not close or dismiss it; work in a new tab or a new screen where you can, or ask the user. " +
         "If a result says the phone is locked or its screen is off, stop and tell the user: they must unlock the phone " +
         "themselves; never try to unlock it and never report the step as done. If the screen did not change after an " +
         "action, do not repeat the same action; tell the user what you tried and what you see. " +
@@ -42,7 +45,16 @@ public sealed class PhoneTools
     /// a call that is still running shortly after the limit is answered anyway (its steps get cancelled and their
     /// adb processes killed in the background).
     /// </summary>
-    internal static async Task<CallToolResult> Run(Func<Task<PhoneResult>> body, CancellationToken ct = default)
+    internal static async Task<CallToolResult> Run(Func<Task<PhoneResult>> body, CancellationToken ct = default,
+        [System.Runtime.CompilerServices.CallerMemberName] string tool = "")
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var result = await RunCore(body, ct).ConfigureAwait(false);
+        CallLog.Write(tool, watch.Elapsed, result);
+        return result;
+    }
+
+    private static async Task<CallToolResult> RunCore(Func<Task<PhoneResult>> body, CancellationToken ct)
     {
         using var budget = Budget.Start(Budget.ToolLimit, ct);
         try
@@ -195,7 +207,9 @@ public sealed class PhoneTools
         => Run(() => _phone.ListAppsAsync(query, ct), ct);
 
     [McpServerTool(Name = "phone_status", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Connection, model and Android version, battery, screen on/off, the app on the user's screen and on the AI display.")]
+    [Description("Answer status questions without opening screens: battery level and charging, Wi-Fi on/off and network name, " +
+                 "Bluetooth, airplane mode, media and ring volume, screen on/off and locked, model and Android version, " +
+                 "and the app on the user's screen and on the AI display.")]
     public Task<CallToolResult> PhoneStatus(CancellationToken ct = default)
         => Run(() => _phone.StatusAsync(ct), ct);
 }
