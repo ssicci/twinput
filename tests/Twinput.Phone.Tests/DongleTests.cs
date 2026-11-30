@@ -209,6 +209,72 @@ public class DonglePhoneLinkTests
         Assert.Equal((1080, 2520), learned.ScreenSize);
     }
 
+    /// <summary>Works like a dongle until <see cref="Pull"/>; then every call (read, write, dispose) blocks for good, as a pulled USB serial device did on Windows.</summary>
+    internal sealed class PullableConnection : IDongleConnection
+    {
+        private readonly FakeConnection _inner = new() { Ble = "connected" };
+        private readonly ManualResetEventSlim _never = new();
+        public volatile bool Pulled;
+        public void Pull() => Pulled = true;
+        public void WriteLine(string line) { if (Pulled) _never.Wait(); _inner.WriteLine(line); }
+        public string? ReadLine(TimeSpan timeout) { if (Pulled) _never.Wait(); return _inner.ReadLine(timeout); }
+        public void Dispose() { if (Pulled) _never.Wait(); }
+    }
+
+    [Fact]
+    public async Task A_pulled_dongle_whose_calls_block_is_detected_and_a_replugged_one_is_used_again()
+    {
+        var first = new PullableConnection();
+        var t = new FakeTransport { Ports = ["COM5"] };
+        var opened = new ConcurrentQueue<string>();
+        IDongleConnection? next = first;
+        var transport = new DelegateTransport(() => t.Ports, port => { opened.Enqueue(port); return next ?? throw new IOException("gone"); });
+        var o = FastOptions();
+        await using var link = new DonglePhoneLink(transport, new DongleLinkOptions
+        {
+            PollInterval = o.PollInterval, StatusInterval = o.StatusInterval, Pause = o.Pause, StatusTimeout = TimeSpan.FromMilliseconds(300),
+        });
+        await link.StartAsync(CancellationToken.None);
+        WaitUntil(() => link.State == PhoneLinkState.Ready);
+        link.Enter(0.5, PhoneEntryEdge.Left);
+
+        // Pull: the port stays listed for a moment (Windows keeps the name while a handle is open), every call blocks.
+        first.Pull();
+        next = null;
+        var sw = Stopwatch.StartNew();
+        for (int i = 0; i < 200; i++) link.SendMouse(1, 0, PhoneMouseButtons.None, 0);
+        link.SendKeyboard(0, [4]);
+        Assert.True(sw.ElapsedMilliseconds < 200, $"Send* blocked for {sw.ElapsedMilliseconds} ms");
+        t.Ports = [];
+        WaitUntil(() => link.State == PhoneLinkState.Disconnected);
+        Assert.Null(link.Port);
+
+        // Plug back in, possibly under another COM number: used again without a restart.
+        next = new FakeConnection { Ble = "connected" };
+        t.Ports = ["COM6"];
+        WaitUntil(() => link.State == PhoneLinkState.Ready);
+        Assert.Equal("COM6", link.Port);
+    }
+
+    [Fact]
+    public async Task A_port_whose_open_blocks_is_skipped()
+    {
+        var gate = new ManualResetEventSlim();
+        int attempts = 0;
+        var transport = new DelegateTransport(() => ["COM7"], _ => { Interlocked.Increment(ref attempts); gate.Wait(); throw new IOException("late"); });
+        var o = FastOptions();
+        var logs = new ConcurrentQueue<string>();
+        await using var logged = new DonglePhoneLink(transport, new DongleLinkOptions
+        {
+            PollInterval = o.PollInterval, Pause = o.Pause, OpenTimeout = TimeSpan.FromMilliseconds(100), Log = logs.Enqueue,
+        });
+        await logged.StartAsync(CancellationToken.None);
+        WaitUntil(() => Volatile.Read(ref attempts) >= 3);   // keeps trying instead of hanging on the first attempt
+        Assert.Equal(1, logs.Count(l => l.Contains("open timed out")));   // the same problem is logged once
+        Assert.Equal(PhoneLinkState.Disconnected, logged.State);
+        gate.Set();
+    }
+
     [Fact]
     public async Task A_port_without_a_status_reply_is_not_used()
     {
