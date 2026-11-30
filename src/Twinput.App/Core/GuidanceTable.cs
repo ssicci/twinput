@@ -23,6 +23,7 @@ public static class GuidanceTable
         [PhoneLinkProblem.AdbFailed] = "Guide_AdbFailed",
         [PhoneLinkProblem.ServerFailed] = "Guide_Server",
         [PhoneLinkProblem.InputDeviceFailed] = "Guide_Server",
+        [PhoneLinkProblem.DongleNotConnected] = "Guide_Dongle",
     };
 
     /// <summary>문제 없음(None)에는 null. culture 를 생략하면 현재 앱 언어.</summary>

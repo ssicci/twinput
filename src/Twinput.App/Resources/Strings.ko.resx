@@ -147,4 +147,10 @@ Twinput이 USB로 설치하고 설정까지 해 줍니다: USB 디버깅 설정�
   <data name="Legacy_Running" xml:space="preserve"><value>PhoneEdge가 아직 실행 중입니다. 두 앱이 동시에 마우스와 키보드를 가로채지 않도록 PhoneEdge를 먼저 종료하세요(트레이 아이콘 → 종료).</value></data>
   <data name="Menu_KeepScreenOn" xml:space="preserve"><value>연결된 동안 폰 화면 켜짐 유지</value></data>
   <data name="Menu_KeepScreenOnHint" xml:space="preserve"><value>화면이 계속 켜져 있으니 배터리와 화면 잔상에 유의하세요. 케이블을 빼면 원래대로 돌아갑니다.</value></data>
+  <data name="Guide_Dongle_Short" xml:space="preserve"><value>폰이 블루투스로 연결되지 않음</value></data>
+  <data name="Guide_Dongle_Cause" xml:space="preserve"><value>Twinput 동글은 꽂혀 있지만 폰이 블루투스로 연결되어 있지 않습니다(USB 케이블도 연결되어 있지 않습니다).</value></data>
+  <data name="Guide_Dongle_Steps" xml:space="preserve"><value>폰의 블루투스를 켜세요.
+처음이라면 폰의 블루투스 설정에서 "Twinput"을 페어링하세요.
+폰을 노트북 가까이에 두세요.
+또는 USB 케이블로 연결하세요.</value></data>
 </root>

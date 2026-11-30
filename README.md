@@ -159,7 +159,7 @@ Before restarting for an update the app leaves phone mode and releases its hooks
 
 ## Limitations
 
-- USB cable only for now (wireless is planned as a separate link). One phone at a time.
+- USB cable for now. A wireless link (the Twinput Bluetooth dongle) is in development; when a dongle is plugged in but the phone is not connected, the help window tells you to turn on the phone's Bluetooth and pair "Twinput", or to use a USB cable. One phone at a time.
 - Tested on the Galaxy Z Fold7 only. Folding and unfolding the phone while connected has not been measured.
 - The phone can be on any of the four sides of your monitors (**Phone position…**), but only on an edge, or part of an edge, that no other monitor touches, and there is one phone position per set of monitors. Moving the cursor through the phone position only works there; the rest of your screen edges behave as usual.
 - Phone mode uses Raw Input from a mouse. Precision touchpads may not report movement this way, so use an external mouse.

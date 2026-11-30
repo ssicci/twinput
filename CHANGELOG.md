@@ -3,6 +3,16 @@
 Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `---` line and the Korean notes. `## [Unreleased]` collects the changes for the next release; `scripts/release.ps1 X.Y.Z` renames it to the new version and date. The app's update window (current language only) and the GitHub release notes show the entry as written (the app UI is available in Korean and English).
 버전마다 `## [X.Y.Z] - 날짜` 항목을 두고, 영문 설명 다음에 `---` 줄과 한글 설명을 씁니다. `## [Unreleased]`에는 다음 릴리스의 변경 내용을 모아 두고, `scripts/release.ps1 X.Y.Z`가 이를 새 버전과 날짜로 바꿉니다. 업데이트 창에는 현재 언어 부분만, GitHub 릴리스 노트에는 이 내용이 그대로 나옵니다.
 
+## [Unreleased]
+
+### Added
+- Help for the wireless dongle: when the Twinput dongle is plugged in but the phone is not connected over Bluetooth (and no USB cable is connected), the connection help window and notification now say to turn on the phone's Bluetooth, pair "Twinput" the first time, or use a USB cable.
+
+---
+
+### 추가
+- 무선 동글 안내: Twinput 동글은 꽂혀 있는데 폰이 블루투스로 연결되지 않았고 USB 케이블도 없으면, 연결 문제 안내 창과 알림이 폰의 블루투스를 켜고, 처음이면 "Twinput"을 페어링하고, 또는 USB 케이블을 쓰라고 알려 줍니다.
+
 ## [0.9.0] - 2026-11-30
 
 ### Added

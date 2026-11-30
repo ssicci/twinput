@@ -147,4 +147,10 @@ Twinput installs it over USB and sets it up for you: it gives the app permission
   <data name="Legacy_Running" xml:space="preserve"><value>PhoneEdge is still running. Exit it first (tray icon → Exit) so the two apps do not both capture the mouse and keyboard.</value></data>
   <data name="Menu_KeepScreenOn" xml:space="preserve"><value>Keep phone screen on while connected</value></data>
   <data name="Menu_KeepScreenOnHint" xml:space="preserve"><value>The phone screen stays on, so mind the battery and screen burn-in. Unplugging the cable restores the original setting.</value></data>
+  <data name="Guide_Dongle_Short" xml:space="preserve"><value>Phone not connected over Bluetooth</value></data>
+  <data name="Guide_Dongle_Cause" xml:space="preserve"><value>The Twinput dongle is plugged in, but the phone is not connected to it over Bluetooth (and no USB cable is connected).</value></data>
+  <data name="Guide_Dongle_Steps" xml:space="preserve"><value>Turn on Bluetooth on the phone.
+The first time, open the phone's Bluetooth settings and pair "Twinput".
+Keep the phone close to the laptop.
+Or connect the phone with a USB cable instead.</value></data>
 </root>
