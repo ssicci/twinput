@@ -1,0 +1,119 @@
+# Twinput dongle
+
+The dongle is a **Waveshare ESP32-S3-Zero** plugged into the PC's USB port. To the phone it is a Bluetooth LE keyboard + mouse (HID over GATT). To the PC it is a USB serial port. Twinput writes mouse and keyboard state to the serial port and the dongle forwards it to the phone as HID reports.
+
+The phone bonds with the dongle, not with the PC, so the dongle can move between PCs without pairing again.
+
+## Firmware
+
+Source: `firmware/` (ESP-IDF project, target `esp32s3`).
+
+| Item | Value |
+|---|---|
+| ESP-IDF | v5.5.6 (Bluedroid host, `esp_hid` component) |
+| BLE name | `Twinput` |
+| Appearance | `0x03C1` (HID keyboard). BLE has no combined keyboard/mouse value; the mouse is announced by the report map |
+| Services | HID (0x1812), Battery (0x180F, always 100 %), Device Information (0x180A) |
+| Pairing | LE Secure Connections, bonding, Just Works (no PIN). The phone shows a "pair?" prompt once |
+| Bonds | Stored in the dongle's NVS; survive power cycles and firmware updates that do not erase NVS |
+| USB | The ESP32-S3's built-in USB Serial/JTAG controller (VID `303A`, PID `1001`), a CDC-ACM serial port. No driver is needed on Windows 10/11 |
+
+Using the built-in USB Serial/JTAG controller (instead of a TinyUSB CDC device) keeps the same port usable by `esptool` for flashing, so Twinput can update the firmware without the user pressing the BOOT button. Firmware logs go to UART0 (GPIO43/44), never to the USB port.
+
+### Build and flash
+
+```powershell
+# ESP-IDF environment (path of your ESP-IDF install)
+. $env:IDF_PATH\export.ps1
+cd firmware
+idf.py set-target esp32s3   # first time only
+idf.py build
+idf.py -p COM5 flash        # COM port of the dongle
+```
+
+The ESP-IDF toolchain fails when the source path contains non-ASCII characters, even through a junction (CMake resolves it). Copy `firmware/` to an ASCII path first (for example `robocopy firmware C:\esp\tw-src /MIR /XD build`) and build there.
+
+To flash a prebuilt image without ESP-IDF (what Twinput does), use `esptool` with the files and offsets listed in `build/flasher_args.json`:
+
+```powershell
+python -m esptool --chip esp32s3 -p COM5 -b 460800 write_flash "@flash_args"   # run inside build/
+```
+
+### Report map
+
+| Report ID | Direction | Layout |
+|---|---|---|
+| 1 | Input | Keyboard: modifiers (1 byte), reserved (1 byte), 6 key codes (Keyboard/Keypad page 0x07) |
+| 1 | Output | Keyboard LEDs (5 bits: Num, Caps, Scroll, Compose, Kana) |
+| 2 | Input | Mouse: buttons (5 bits + 3 padding), X (int16 LE), Y (int16 LE), wheel (int8) |
+
+## Serial protocol (version 1)
+
+The serial port carries ASCII text lines. Each line ends with `\n` (a preceding `\r` is ignored). Fields are separated by one or more spaces. Baud rate settings are ignored (USB). Lines longer than 127 characters are discarded with an `ERR` reply.
+
+The host should ignore any line it does not recognise: the ESP32-S3 boot ROM prints a few lines to the port after a reset.
+
+**Open the port with DTR and RTS deasserted** (.NET `SerialPort`: `DtrEnable = false`, `RtsEnable = false`, the defaults; pyserial: set `dtr = False` and `rts = False` before `open()`). The USB Serial/JTAG controller treats DTR/RTS changes as esptool's reset sequence, so asserting them reboots the dongle and drops the BLE link. Flashing uses exactly that to enter the bootloader.
+
+### Commands (host → dongle)
+
+| Command | Meaning | Reply |
+|---|---|---|
+| `M <dx> <dy> <buttons> <wheel>` | One mouse input, the same meaning as `IPhoneLink.SendMouse`. `dx`, `dy`: decimal relative movement, right/down positive (−32768…32767). `buttons`: decimal bit set of buttons held now (1 Left, 2 Right, 4 Middle, 8 Back, 16 Forward). `wheel`: decimal notches, up positive (−127…127) | none |
+| `K <mod> [k1 … k6]` | Full keyboard state, the same meaning as `IPhoneLink.SendKeyboard`. All values are **hex** bytes (`0`–`FF`). `mod`: bit 0–7 = LCtrl, LShift, LAlt, LGui, RCtrl, RShift, RAlt, RGui. `k1…k6`: HID usages held now (page 0x07); missing keys count as 0, more than 6 is an error | none |
+| `R` | Release everything: sends an empty keyboard report and a mouse report with no buttons (use on leaving phone mode) | none |
+| `S` | Status query | one `STATUS` line |
+| `B` | Forget all bonds (the phone must pair again) and restart advertising | `OK` |
+
+`M`, `K` and `R` are fire-and-forget so the input hook never waits; only a malformed command produces a reply (`ERR …`).
+
+### Replies and events (dongle → host)
+
+| Line | Meaning |
+|---|---|
+| `STATUS proto=1 fw=<version> ble=<state> bonds=<n> queue=<n> uptime=<s> reset=<n> disc=<n> auth=<n>` | Reply to `S`. `ble` is `off`, `advertising` or `connected`. `bonds`: number of bonded phones. `queue`: reports waiting to be sent over BLE. Diagnostics: `uptime` in seconds since boot, `reset` = ESP-IDF `esp_reset_reason()`, `disc` = last BLE disconnect reason (HCI code, −1 = none), `auth` = last pairing/encryption result (0 = success, else SMP failure reason, −1 = none). More `key=value` fields may be added; hosts must ignore unknown ones |
+| `EVENT ble=<state>` | Sent unsolicited whenever the BLE state changes |
+| `EVENT disconnect reason=0x<hex>`, `EVENT auth=ok`, `EVENT auth=fail reason=0x<hex>` | Diagnostic events |
+| `OK` | Command done |
+| `ERR <reason>` | The last command was rejected and ignored |
+
+A host finds the dongle by opening each serial port with VID `303A`, sending `S` and waiting (about 300 ms) for a line starting with `STATUS proto=`.
+
+### Example
+
+```
+> S
+< STATUS proto=1 fw=0.1.0 ble=connected bonds=1 queue=0
+> M 120 -40 0 0          (cursor right and up)
+> M 0 0 1 0              (left button down)
+> M 0 0 0 0              (left button up)
+> K 2 B                  (Shift + h → "H")
+> K 0                    (all keys up)
+> M 0 0 0 -3             (scroll down three notches)
+```
+
+### Delivery to the phone
+
+BLE can send a report only every connection interval (about 7.5–15 ms on Android). The dongle keeps one queue of reports in arrival order:
+
+- A mouse input whose buttons match the last queued, not yet sent mouse report is merged into it (movement and wheel are added, clamped to the report range). A change of buttons always becomes a new report, so short clicks are never lost.
+- Keyboard reports are never merged.
+- When the BLE link is down, the queue is emptied and new input is dropped; nothing is replayed on reconnect.
+
+### Keyboard layout
+
+The dongle sends key positions (HID usages), not characters. The phone turns them into characters with its own physical keyboard layout, so with a Korean layout active `K 2 B` types `ㅗ`, not `H`. The user switches languages on the phone (usually Shift+Space, or Settings → General management → Physical keyboard), or Twinput forwards the PC's Korean/English key (usage 0x90, Lang1).
+
+## Testing
+
+`firmware/tools/dongle_cmd.py` sends protocol lines from a PC (needs pyserial; the ESP-IDF Python environment has it):
+
+```powershell
+python firmware/tools/dongle_cmd.py COM5 S
+python firmware/tools/dongle_cmd.py COM5 --square 600      # cursor moves in a square
+python firmware/tools/dongle_cmd.py COM5 --type "Hello 123" # US-layout text
+```
+
+## Tested with
+
+- Samsung Galaxy Z Fold7 (Android 16, One UI 8): pairing (Just Works), reconnect after the user taps the bonded device, cursor movement and key input verified. Clicks, wheel and automatic reconnect after a dongle reboot are not verified yet.
