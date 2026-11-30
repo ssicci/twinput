@@ -26,7 +26,7 @@ Used for installation and automatic updates.
 
 ## .NET runtime (MIT License)
 
-The .NET 8 runtime is included (self-contained), so .NET does not have to be installed on the PC.
+The .NET 8 runtime is included (self-contained), so .NET does not have to be installed on the PC. The `System.IO.Ports` package (serial port access for the dongle) comes from the same repository under the same license.
 
 - Source: https://github.com/dotnet/runtime
 - License: MIT
