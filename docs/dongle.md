@@ -116,4 +116,5 @@ python firmware/tools/dongle_cmd.py COM5 --type "Hello 123" # US-layout text
 
 ## Tested with
 
-- Samsung Galaxy Z Fold7 (Android 16, One UI 8): pairing (Just Works), reconnect after the user taps the bonded device, cursor movement and key input verified. Clicks, wheel and automatic reconnect after a dongle reboot are not verified yet.
+- Samsung Galaxy Z Fold7 (Android 16, One UI 8): pairing (Just Works), cursor movement, key input, wheel (both directions), right click and the Back side button verified. After a dongle reset the phone reconnects on its own within about a second.
+  - Right click (`2`) is a secondary click: apps that handle it, such as Chrome, open a context menu. Android turns it into Back only where the app does not handle it. Use the Back side button (`8`) for a reliable Back.
