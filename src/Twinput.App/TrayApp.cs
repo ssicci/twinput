@@ -27,6 +27,8 @@ internal sealed class TrayApp : ApplicationContext
     private bool _companionBusy;
     private bool _paused, _shutdown, _problemShown;
     private PhoneSlotForm? _slotForm;
+    private PairingForm? _pairingForm;
+    private CustomSizeForm? _customSizeForm;
     private List<MonitorInfo> _monitors = new();
     private string _layoutKey = "";
     private readonly HashSet<string> _guidedKeys = new();
@@ -41,10 +43,12 @@ internal sealed class TrayApp : ApplicationContext
 
         _link = PhoneLinkFactory.Create(args, Logger.Info);   // 조립 지점은 PhoneLinkFactory 한 곳
         UsbLinkOption.Apply(_link, settings);
+        ScreenSizeOption.Apply(_link, settings);   // 고른 폰 기종의 화면 크기 (동글이 커서 위치 추정에 쓴다)
         KeepScreenOnOption.Apply(_link, settings);   // 링크를 만든 직후, 시작하기 전에 저장된 설정을 넣는다
         var screen = new Win32Screen();
         _controller = new ModeController(_link, screen, settings.Guard);
         _controller.ModeChanged += mode => { Logger.Info($"모드 → {mode}"); RefreshTray(); };
+        _link.PairingChanged += _ => PostUi(() => _trayMenu?.RefreshAutostart());   // 동글이 페어링을 지원하는지·폰 수가 바뀌면 메뉴 항목을 다시 정한다
         _link.StateChanged += s => PostUi(() => { Logger.Info($"링크 상태 → {s}"); _controller.OnLinkStateChanged(s); OnLinkChanged(); });
         _link.ExitRequested += y => PostUi(() => _controller.OnExitRequested(y));
         _link.DiagnosisChanged += d => PostUi(() => { Logger.Info($"진단 → {d.Problem} / {d.Warnings}"); OnLinkChanged(); });
@@ -74,7 +78,12 @@ internal sealed class TrayApp : ApplicationContext
             () => settings.KeepScreenOn,
             () => { KeepScreenOnOption.Toggle(_link, settings); trayMenu!.RefreshAutostart(); },
             () => settings.UsbLinkEnabled,
-            () => ToggleUsbLink());
+            () => ToggleUsbLink(),
+            () => _link.Pairing,
+            () => ShowPairing(),
+            () => _ = ForgetPairedPhonesAsync(),
+            () => settings.PhoneModelId,
+            id => ChoosePhoneModel(id));
         // 언어가 바뀌면 메뉴, 툴팁, 열려 있는 창이 바로 바뀐다.
         L.Changed += () =>
         {
@@ -82,6 +91,8 @@ internal sealed class TrayApp : ApplicationContext
             trayMenu!.ApplyLanguage();
             RefreshTray();
             _guide?.ApplyLanguage();
+            _pairingForm?.ApplyLanguage();
+            _customSizeForm?.ApplyLanguage();
             _slotForm?.ApplyLanguage();
             _updates.ApplyLanguage();
         };
@@ -141,6 +152,67 @@ internal sealed class TrayApp : ApplicationContext
         _trayMenu?.RefreshAutostart();
         RefreshTray();
         _guide?.Apply(_link.State, _link.Diagnosis);   // 열려 있는 안내 창의 단계도 바로 바꾼다
+    }
+
+    /// <summary>"새 폰 페어링…": 페어링 창을 열고 동글의 페어링을 60초간 연다. 이미 열려 있으면 앞으로 가져온다.</summary>
+    private void ShowPairing()
+    {
+        if (_pairingForm is { IsDisposed: false })
+        {
+            _pairingForm.Activate();
+            return;
+        }
+        _controller.EmergencyExit();
+        var form = new PairingForm(_link);
+        _pairingForm = form;
+        form.FormClosed += (_, _) => _pairingForm = null;
+        form.Show();
+        form.TopMost = true;   // 트레이 앱이라 포커스를 못 얻을 수 있으므로 잠깐 위로 올린다
+        form.BeginInvoke(() => { if (!form.IsDisposed) form.TopMost = false; });
+        form.Activate();
+        _ = form.StartAsync();
+    }
+
+    /// <summary>"동글의 페어링 모두 지우기…": 확인을 받고 지운다. 폰의 블루투스 설정에서도 직접 삭제해야 한다는 것을 알린다.</summary>
+    private async Task ForgetPairedPhonesAsync()
+    {
+        if (MessageBox.Show(L.T("Forget_Confirm"), "Twinput", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK) return;
+        bool ok = false;
+        try { ok = await _link.ForgetPairedPhonesAsync(); }
+        catch (Exception ex) { Logger.Info("페어링 지우기 실패: " + ex.Message); }
+        Logger.Info("동글의 페어링 모두 지우기: " + (ok ? "완료" : "실패"));
+        _trayMenu?.RefreshAutostart();
+        MessageBox.Show(L.T(ok ? "Forget_Done" : "Forget_Failed"), "Twinput", MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+    }
+
+    /// <summary>폰 기종을 고른다 (null: 선택 안 함, "custom": 직접 입력 창). 값은 저장하고 링크에 바로 넣는다.</summary>
+    private void ChoosePhoneModel(string? id)
+    {
+        if (id == PhoneModels.CustomId) { ShowCustomSizeForm(); return; }
+        ScreenSizeOption.Choose(_link, _settings, id);
+        Logger.Info("폰 기종 → " + (id ?? "선택 안 함"));
+        _trayMenu?.RefreshAutostart();
+    }
+
+    private void ShowCustomSizeForm()
+    {
+        if (_customSizeForm is { IsDisposed: false }) { _customSizeForm.Activate(); return; }
+        var form = new CustomSizeForm(_settings.CustomScreenSize);
+        _customSizeForm = form;
+        form.FormClosed += (_, _) =>
+        {
+            _customSizeForm = null;
+            if (form.Result is not { } size) return;
+            if (ScreenSizeOption.ChooseCustom(_link, _settings, size.Width, size.Height))
+            {
+                Logger.Info($"폰 화면 크기 직접 입력 → {size.Width}x{size.Height}");
+                _trayMenu?.RefreshAutostart();
+            }
+        };
+        form.Show();
+        form.TopMost = true;
+        form.BeginInvoke(() => { if (!form.IsDisposed) form.TopMost = false; });
+        form.Activate();
     }
 
     private void ShowLegacyNotice()
@@ -221,6 +293,13 @@ internal sealed class TrayApp : ApplicationContext
             fake.SetDiagnosis(fake.Diagnosis.Problem, fake.Diagnosis.Warnings | PhoneLinkWarnings.PointerAcceleration));
         dev.DropDownItems.Add("No warnings", null, (_, _) => fake.SetDiagnosis(fake.Diagnosis.Problem, PhoneLinkWarnings.None));
         dev.DropDownItems.Add(new ToolStripSeparator());
+        dev.DropDownItems.Add(new ToolStripSeparator());
+        dev.DropDownItems.Add("Pairing: phone starts (passkey 123456)", null, (_, _) => fake.SimulatePhoneStartsPairing("123456"));
+        dev.DropDownItems.Add("Pairing: succeeds", null, (_, _) => fake.SimulatePairingResult(true));
+        dev.DropDownItems.Add("Pairing: fails", null, (_, _) => fake.SimulatePairingResult(false));
+        dev.DropDownItems.Add("Pairing: not supported", null, (_, _) => fake.SetPairingSupported(false));
+        dev.DropDownItems.Add("Pairing: supported", null, (_, _) => fake.SetPairingSupported(true));
+        dev.DropDownItems.Add(new ToolStripSeparator());
         dev.DropDownItems.Add("Disconnect (no diagnosis)", null, (_, _) => fake.SetConnected(false));
         menu.InsertBeforeExit(dev);
     }
@@ -275,7 +354,7 @@ internal sealed class TrayApp : ApplicationContext
         // 도우미 앱이 있으면 꽂은 직후 USB 디버깅이 켜질 때까지 PC 에는 2~3초 "꺼짐"으로 보인다. 그동안은 알리지 않는다.
         TimeSpan? delay = _companionPresent && d.Problem == PhoneLinkProblem.DebuggingOff ? TimeSpan.FromSeconds(10) : null;
         if (_notifier.Update(d.Problem, ready, DateTime.UtcNow, delay) is { } problem
-            && GuidanceTable.For(problem, usbLinkEnabled: _settings.UsbLinkEnabled) is { } g)
+            && GuidanceTable.For(problem, usbLinkEnabled: _settings.UsbLinkEnabled, dongleName: _link.Pairing.DeviceName) is { } g)
         {
             _problemShown = true;
             if (_toast?.ShowProblem(g) == true)

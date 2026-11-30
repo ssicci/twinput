@@ -99,7 +99,7 @@ internal sealed class GuideForm : Form
         _openLog.Text = L.T("Guide_OpenLog");
         _detailToggle.Text = L.T(_detail.Visible ? "Guide_DetailsHide" : "Guide_DetailsShow");
         _status.Text = _statusKey.Length == 0 ? "" : L.T(_statusKey);
-        var guide = GuidanceTable.For(d.Problem, usbLinkEnabled: _usbLink());
+        var guide = GuidanceTable.For(d.Problem, usbLinkEnabled: _usbLink(), dongleName: _link.Pairing.DeviceName);
         bool ok = guide == null && state == PhoneLinkState.Ready;
         bool accel = (d.Warnings & PhoneLinkWarnings.PointerAcceleration) != 0;
 

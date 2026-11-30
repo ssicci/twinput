@@ -110,6 +110,10 @@ public sealed class SettingsStore
         public bool? KeepScreenOn { get; set; }
         /// <summary>USB 케이블 연결(USB 디버깅 필요) 사용. 없으면 꺼짐(기본) — 기본 연결은 동글이다.</summary>
         public bool? UsbLinkEnabled { get; set; }
+        /// <summary>고른 폰 기종 ID (<see cref="PhoneModels"/>), "custom" 이면 CustomWidth/Height. 없으면 고르지 않음.</summary>
+        public string? PhoneModel { get; set; }
+        public int? CustomWidth { get; set; }
+        public int? CustomHeight { get; set; }
         /// <summary>0.6 의 폰 위치("right"/"left"). 0.7 은 처음 실행할 때 프로필로 옮기고 지운다.</summary>
         public string? PhoneSide { get; set; }
         /// <summary>모니터 구성마다 기억한 폰 자리.</summary>
@@ -154,6 +158,46 @@ public sealed class SettingsStore
             var def = EntryGuard.Default;
             return g == null ? def : new EntryGuard(g.CornerRatio ?? def.CornerRatio, g.PushCounts ?? def.PushCounts, g.IdleResetMs ?? def.IdleResetMs).Clamped();
         }
+    }
+
+    /// <summary>고른 폰 기종 ID (없으면 null = 고르지 않음). "custom" 이면 직접 입력한 크기.</summary>
+    public string? PhoneModelId => Read().PhoneModel;
+
+    /// <summary>직접 입력한 화면 크기 (범위 안의 값이 있을 때만).</summary>
+    public (int Width, int Height)? CustomScreenSize
+        => Read() is { CustomWidth: { } w, CustomHeight: { } h } && PhoneModels.IsValidSize(w, h) ? (w, h) : null;
+
+    /// <summary>
+    /// 링크에 넣을 화면 크기: 고른 기종의 크기, "custom" 이면 직접 입력한 크기, 고르지 않았거나 알 수 없는 ID 면 null.
+    /// </summary>
+    public (int Width, int Height)? ChosenScreenSize
+    {
+        get
+        {
+            string? id = PhoneModelId;
+            if (id == PhoneModels.CustomId) return CustomScreenSize;
+            return PhoneModels.Find(id) is { } m ? (m.Width, m.Height) : null;
+        }
+    }
+
+    /// <summary>기종을 고른다. null 이면 고르지 않음으로 되돌린다. 직접 입력한 크기는 지우지 않는다.</summary>
+    public void ChoosePhoneModel(string? id)
+    {
+        var d = Read();
+        d.PhoneModel = id;
+        Write(d);
+    }
+
+    /// <summary>직접 입력한 크기를 저장하고 그것을 고른다. 범위 밖이면 false (저장하지 않음).</summary>
+    public bool ChooseCustomSize(int width, int height)
+    {
+        if (!PhoneModels.IsValidSize(width, height)) return false;
+        var d = Read();
+        d.CustomWidth = width;
+        d.CustomHeight = height;
+        d.PhoneModel = PhoneModels.CustomId;
+        Write(d);
+        return true;
     }
 
     /// <summary>USB 케이블 연결을 쓸지 (고급 설정). 새 설치의 기본값은 false.</summary>

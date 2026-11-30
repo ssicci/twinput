@@ -3,6 +3,22 @@
 Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `---` line and the Korean notes. `## [Unreleased]` collects the changes for the next release; `scripts/release.ps1 X.Y.Z` renames it to the new version and date. The app's update window (current language only) and the GitHub release notes show the entry as written (the app UI is available in Korean and English).
 버전마다 `## [X.Y.Z] - 날짜` 항목을 두고, 영문 설명 다음에 `---` 줄과 한글 설명을 씁니다. `## [Unreleased]`에는 다음 릴리스의 변경 내용을 모아 두고, `scripts/release.ps1 X.Y.Z`가 이를 새 버전과 날짜로 바꿉니다. 업데이트 창에는 현재 언어 부분만, GitHub 릴리스 노트에는 이 내용이 그대로 나옵니다.
 
+## [Unreleased]
+
+### Added
+- **Pair a new phone…** (tray menu): the dongle normally refuses new phones; this opens it for 60 seconds and shows a window that guides you: choose the dongle (`Twinput-` plus four characters) in the phone's Bluetooth settings, then type the 6-digit number shown in the window on the phone. The window closes itself when paired; if it fails or time runs out you can try again. Closing the window closes pairing.
+- **Forget all phones paired with the dongle…** (tray menu, advanced): asks for confirmation and reminds you to delete the dongle in each phone's Bluetooth settings too.
+- **Phone model** (tray menu): choose your phone (Galaxy Z Fold7 unfolded/folded, Z Flip7 main/cover, Z Flip7 FE, S25, S25+/Ultra) or enter a **custom size**. The dongle cannot read the phone's screen size, so the chosen size is used to estimate the phone cursor position. For foldables choose one screen for now. The choice is saved and applied at startup.
+- The connection help now points to **Pair a new phone…** and shows the dongle's own name (or "the device whose name starts with Twinput-" when it is not known).
+
+---
+
+### 추가
+- **새 폰 페어링…**(트레이 메뉴): 동글은 평소에 새 폰을 거부하는데, 이 메뉴가 60초 동안 문을 열고 안내 창을 띄웁니다. 폰의 블루투스 설정에서 동글(`Twinput-`과 네 글자)을 선택한 뒤, 창에 나온 6자리 번호를 폰에 입력하세요. 페어링되면 창이 저절로 닫히고, 실패하거나 시간이 지나면 다시 시도할 수 있습니다. 창을 닫으면 페어링도 닫힙니다.
+- **동글의 페어링 모두 지우기…**(트레이 메뉴, 고급): 확인을 받고, 각 폰의 블루투스 설정에서도 동글을 삭제하라고 알려 줍니다.
+- **폰 기종**(트레이 메뉴): 내 폰(Galaxy Z Fold7 펼침/접힘, Z Flip7 메인/커버, Z Flip7 FE, S25, S25+/Ultra)을 고르거나 **직접 입력**할 수 있습니다. 동글은 폰의 화면 크기를 알 수 없어서 고른 크기로 폰 커서 위치를 추정합니다. 폴드·플립은 지금은 화면 하나를 골라야 합니다. 선택은 저장되고 시작할 때 적용됩니다.
+- 연결 문제 안내가 **새 폰 페어링…**을 알려 주고 동글의 이름을 보여 줍니다(모르면 "Twinput-로 시작하는 이름의 기기").
+
 ## [0.10.0] - 2026-12-01
 
 ### Added

@@ -27,6 +27,71 @@ public sealed class FakePhoneLink : IPhoneLink
         set { _usbLinkEnabled = value; _log($"[fake] USB 연결 사용 → {value}"); }
     }
 
+    // ---- 페어링 흉내 (개발용) ----
+    private PhonePairing _pairing = new(PhonePairingStage.Closed, "Twinput-3F2A", null, null, 1);
+    private System.Threading.Timer? _pairTimer;
+    public PhonePairing Pairing => _pairing;
+    public event Action<PhonePairing>? PairingChanged;
+
+    private void SetPairing(PhonePairing p)
+    {
+        _pairing = p;
+        _log($"[fake] 페어링 → {p.Stage}" + (p.Passkey != null ? " (번호 있음)" : ""));
+        PairingChanged?.Invoke(p);
+    }
+
+    public Task<bool> OpenPairingAsync(TimeSpan duration)
+    {
+        if (_pairing.Stage == PhonePairingStage.Unsupported) return Task.FromResult(false);
+        _pairTimer?.Dispose();
+        SetPairing(_pairing with { Stage = PhonePairingStage.Open, Passkey = null, ExpiresAt = DateTimeOffset.UtcNow + duration });
+        _pairTimer = new System.Threading.Timer(_ => ClosePairing(), null, duration, Timeout.InfiniteTimeSpan);
+        return Task.FromResult(true);
+    }
+
+    public void ClosePairing()
+    {
+        if (_pairing.Stage is not (PhonePairingStage.Open or PhonePairingStage.WaitingForPasskey)) return;
+        _pairTimer?.Dispose();
+        SetPairing(_pairing with { Stage = PhonePairingStage.Closed, Passkey = null, ExpiresAt = null });
+    }
+
+    public Task<bool> ForgetPairedPhonesAsync()
+    {
+        if (_pairing.Stage == PhonePairingStage.Unsupported) return Task.FromResult(false);
+        SetPairing(_pairing with { PairedPhones = 0 });
+        return Task.FromResult(true);
+    }
+
+    /// <summary>개발 메뉴용: 폰이 페어링을 시작해 번호 입력을 기다리는 상태.</summary>
+    public void SimulatePhoneStartsPairing(string passkey)
+        => SetPairing(_pairing with { Stage = PhonePairingStage.WaitingForPasskey, Passkey = passkey, ExpiresAt = _pairing.ExpiresAt ?? DateTimeOffset.UtcNow + TimeSpan.FromSeconds(60) });
+
+    /// <summary>개발 메뉴용: 페어링 결과 (성공이면 폰 수가 늘고, 잠시 뒤 Closed 로 돌아온다).</summary>
+    public void SimulatePairingResult(bool success)
+    {
+        _pairTimer?.Dispose();
+        SetPairing(_pairing with
+        {
+            Stage = success ? PhonePairingStage.Paired : PhonePairingStage.Failed,
+            Passkey = null,
+            ExpiresAt = null,
+            PairedPhones = success ? Math.Max(0, _pairing.PairedPhones) + 1 : _pairing.PairedPhones,
+        });
+        _pairTimer = new System.Threading.Timer(_ => SetPairing(_pairing with { Stage = PhonePairingStage.Closed }), null, TimeSpan.FromSeconds(2), Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>개발 메뉴용: 동글이 없거나 페어링을 지원하지 않는 상태로 바꾼다 (또는 되돌린다).</summary>
+    public void SetPairingSupported(bool supported)
+        => SetPairing(supported ? new PhonePairing(PhonePairingStage.Closed, "Twinput-3F2A", null, null, 1) : PhonePairing.Unsupported);
+
+    private (int Width, int Height)? _chosenScreenSize;
+    public (int Width, int Height)? ChosenScreenSize
+    {
+        get => _chosenScreenSize;
+        set { _chosenScreenSize = value; _log($"[fake] 고른 화면 크기 → {(value is { } v ? $"{v.Width}x{v.Height}" : "없음")}"); }
+    }
+
     private volatile bool _keepScreenOn;
     public bool KeepScreenOn
     {

@@ -22,6 +22,13 @@ internal sealed class TrayMenu
     public ToolStripMenuItem DisableDebuggingItem { get; }
     public ToolStripMenuItem KeepScreenOnItem { get; }
     public ToolStripMenuItem UsbLinkItem { get; }
+    public ToolStripMenuItem PairItem { get; }
+    public ToolStripMenuItem ForgetPairedItem { get; }
+    public ToolStripMenuItem PhoneModelMenu { get; }
+    private readonly ToolStripMenuItem _modelNone, _modelCustom;
+    private readonly List<(PhoneModel Model, ToolStripMenuItem Item)> _modelItems = new();
+    private readonly Func<PhonePairing> _pairing;
+    private readonly Func<string?> _phoneModel;
     private readonly Func<bool> _usbLink;
     private readonly Func<bool> _keepScreenOn;
     public ToolStripMenuItem CompanionItem { get; }
@@ -39,7 +46,9 @@ internal sealed class TrayMenu
         Func<CompanionState> companionState, Action onCompanion,
         Action onCheckUpdate, Action onGuide, Action onTogglePause, Action<string> onLanguage, Action onExit,
         Action? onPhoneSlot = null, Func<bool>? keepScreenOn = null, Action? onToggleKeepScreenOn = null,
-        Func<bool>? usbLinkEnabled = null, Action? onToggleUsbLink = null)
+        Func<bool>? usbLinkEnabled = null, Action? onToggleUsbLink = null,
+        Func<PhonePairing>? pairing = null, Action? onPair = null, Action? onForgetPaired = null,
+        Func<string?>? phoneModel = null, Action<string?>? onPhoneModel = null)
     {
         _autostartState = autostartState;
         _versionText = versionText;
@@ -50,6 +59,24 @@ internal sealed class TrayMenu
         CompanionItem = new ToolStripMenuItem(null, null, (_, _) => onCompanion());
         _keepScreenOn = keepScreenOn ?? (() => true);
         _usbLink = usbLinkEnabled ?? (() => true);
+        _pairing = pairing ?? (() => PhonePairing.Unsupported);
+        _phoneModel = phoneModel ?? (() => null);
+        PairItem = new ToolStripMenuItem(null, null, (_, _) => onPair?.Invoke());
+        ForgetPairedItem = new ToolStripMenuItem(null, null, (_, _) => onForgetPaired?.Invoke());
+        PhoneModelMenu = new ToolStripMenuItem();
+        _modelNone = new ToolStripMenuItem(null, null, (_, _) => onPhoneModel?.Invoke(null));
+        PhoneModelMenu.DropDownItems.Add(_modelNone);
+        PhoneModelMenu.DropDownItems.Add(new ToolStripSeparator());
+        foreach (var m in PhoneModels.All)
+        {
+            var model = m;
+            var item = new ToolStripMenuItem(null, null, (_, _) => onPhoneModel?.Invoke(model.Id));
+            _modelItems.Add((model, item));
+            PhoneModelMenu.DropDownItems.Add(item);
+        }
+        PhoneModelMenu.DropDownItems.Add(new ToolStripSeparator());
+        _modelCustom = new ToolStripMenuItem(null, null, (_, _) => onPhoneModel?.Invoke(PhoneModels.CustomId));
+        PhoneModelMenu.DropDownItems.Add(_modelCustom);
         UsbLinkItem = new ToolStripMenuItem(null, null, (_, _) => onToggleUsbLink?.Invoke());
         KeepScreenOnItem = new ToolStripMenuItem(null, null, (_, _) => onToggleKeepScreenOn?.Invoke());
         DisableDebuggingItem = new ToolStripMenuItem(null, null, (_, _) => onToggleDisableDebugging());
@@ -73,10 +100,13 @@ internal sealed class TrayMenu
         Strip.Items.Add(Guide);
         Strip.Items.Add(Pause);
         Strip.Items.Add(PhoneSlotItem);
+        Strip.Items.Add(PhoneModelMenu);
+        Strip.Items.Add(PairItem);
         Strip.Items.Add(AutostartItem);
         Strip.Items.Add(UsbLinkItem);
         Strip.Items.Add(KeepScreenOnItem);
         Strip.Items.Add(DisableDebuggingItem);
+        Strip.Items.Add(ForgetPairedItem);
         Strip.Items.Add(CompanionItem);
         Strip.Items.Add(Language);
         Strip.Items.Add(new ToolStripSeparator());
@@ -98,6 +128,16 @@ internal sealed class TrayMenu
         // USB 전용 항목은 USB 케이블 연결이 꺼져 있으면 숨긴다 (기본 연결은 동글이다).
         bool usb = _usbLink();
         UsbLinkItem.Checked = usb;
+        // 페어링 항목은 동글이 페어링을 지원할 때만 (USB 전용·동글 없음이면 숨김). 지운 뒤에는(폰 0대) "모두 지우기"도 숨긴다.
+        var pairing = _pairing();
+        bool pairSupported = pairing.Stage != PhonePairingStage.Unsupported;
+        PairItem.Available = pairSupported;
+        ForgetPairedItem.Available = pairSupported && pairing.PairedPhones != 0;
+        // 고른 기종 표시 (ID 가 없으면 "선택 안 함", "custom" 이면 직접 입력)
+        string? model = _phoneModel();
+        _modelNone.Checked = string.IsNullOrEmpty(model);
+        _modelCustom.Checked = model == PhoneModels.CustomId;
+        foreach (var (m, item) in _modelItems) item.Checked = m.Id == model;
         KeepScreenOnItem.Visible = usb;
         DisableDebuggingItem.Visible = usb;
         AutostartItem.ToolTipText = state == AutostartState.DisabledInWindows ? L.T("Menu_AutostartDisabledHint") : "";
@@ -125,6 +165,12 @@ internal sealed class TrayMenu
         Version.Text = _versionText + (_installed ? "" : L.T("Menu_DevRun"));
         OpenFolder.Text = L.T("Menu_OpenFolder");
         AutostartItem.Text = L.T("Menu_Autostart") + (_installed ? "" : L.T("Menu_AutostartDevNote"));
+        PairItem.Text = L.T("Menu_PairPhone");
+        ForgetPairedItem.Text = L.T("Menu_ForgetPaired");
+        PhoneModelMenu.Text = L.T("Menu_PhoneModel");
+        _modelNone.Text = L.T("Menu_PhoneModelNone");
+        _modelCustom.Text = L.T("Menu_PhoneModelCustom");
+        foreach (var (m, item) in _modelItems) item.Text = m.Label();
         UsbLinkItem.Text = L.T("Menu_UsbLink");
         UsbLinkItem.ToolTipText = L.T("Menu_UsbLinkHint");
         KeepScreenOnItem.Text = L.T("Menu_KeepScreenOn");

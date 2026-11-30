@@ -150,7 +150,7 @@ Twinput installs it over USB and sets it up for you: it gives the app permission
   <data name="Guide_Dongle_Short" xml:space="preserve"><value>Phone not connected over Bluetooth</value></data>
   <data name="Guide_Dongle_Cause" xml:space="preserve"><value>The Twinput dongle is plugged in, but the phone is not connected to it over Bluetooth (and no USB cable is connected).</value></data>
   <data name="Guide_Dongle_Steps" xml:space="preserve"><value>Turn on Bluetooth on the phone.
-The first time, open the phone's Bluetooth settings and pair "Twinput".
+The first time, right-click the Twinput tray icon and choose "Pair a new phone…", then on the phone open the Bluetooth settings, choose {0} and enter the number shown on the laptop.
 Keep the phone close to the laptop.
 Or connect the phone with a USB cable instead.</value></data>
   <data name="Menu_UsbLink" xml:space="preserve"><value>Use USB cable connection (needs USB debugging)</value></data>
@@ -162,9 +162,42 @@ Turn on USB cable connection?</value></data>
   <data name="Guide_NoDongle_Cause" xml:space="preserve"><value>The Twinput dongle is not plugged into the laptop.</value></data>
   <data name="Guide_NoDongle_Steps" xml:space="preserve"><value>Plug the Twinput dongle into a USB port of the laptop.
 If it is already plugged in, unplug it and plug it in again, or try another USB port.
-The first time, turn on the phone's Bluetooth and pair "Twinput" in the phone's Bluetooth settings.</value></data>
+The first time, turn on the phone's Bluetooth, choose "Pair a new phone…" in the Twinput tray menu, then on the phone choose {0} in the Bluetooth settings and enter the number shown on the laptop.</value></data>
   <data name="Guide_Dongle_StepsUsbOff" xml:space="preserve"><value>Turn on Bluetooth on the phone.
-The first time, open the phone's Bluetooth settings and pair "Twinput".
+The first time, right-click the Twinput tray icon and choose "Pair a new phone…", then on the phone open the Bluetooth settings, choose {0} and enter the number shown on the laptop.
 Keep the phone close to the laptop.
 Advanced: to use a USB cable instead, turn on "Use USB cable connection" in the Twinput tray menu, then connect the cable (this needs USB debugging on the phone).</value></data>
+  <data name="Menu_PairPhone" xml:space="preserve"><value>Pair a new phone…</value></data>
+  <data name="Menu_ForgetPaired" xml:space="preserve"><value>Forget all phones paired with the dongle…</value></data>
+  <data name="Menu_PhoneModel" xml:space="preserve"><value>Phone model</value></data>
+  <data name="Menu_PhoneModelNone" xml:space="preserve"><value>Not chosen (default)</value></data>
+  <data name="Menu_PhoneModelCustom" xml:space="preserve"><value>Custom size…</value></data>
+  <data name="Model_Unfolded" xml:space="preserve"><value>unfolded</value></data>
+  <data name="Model_Folded" xml:space="preserve"><value>folded (cover screen)</value></data>
+  <data name="Model_Main" xml:space="preserve"><value>main screen</value></data>
+  <data name="Model_Cover" xml:space="preserve"><value>cover screen</value></data>
+  <data name="Model_Qhd" xml:space="preserve"><value>QHD+ setting</value></data>
+  <data name="Model_Fhd" xml:space="preserve"><value>FHD+ setting</value></data>
+  <data name="Custom_Title" xml:space="preserve"><value>Custom screen size</value></data>
+  <data name="Custom_Hint" xml:space="preserve"><value>Enter the phone's screen size in pixels, held upright (portrait). It is used to estimate where the phone cursor is.</value></data>
+  <data name="Custom_Width" xml:space="preserve"><value>Width (px)</value></data>
+  <data name="Custom_Height" xml:space="preserve"><value>Height (px)</value></data>
+  <data name="Pairing_Title" xml:space="preserve"><value>Pair a new phone</value></data>
+  <data name="Pairing_Starting" xml:space="preserve"><value>Starting…</value></data>
+  <data name="Pairing_Open" xml:space="preserve"><value>On the phone, open the Bluetooth settings and choose: {0}</value></data>
+  <data name="Pairing_UnknownDevice" xml:space="preserve"><value>the device whose name starts with "Twinput-"</value></data>
+  <data name="Pairing_TimeLeft" xml:space="preserve"><value>Time left: {0} s</value></data>
+  <data name="Pairing_PasskeyHint" xml:space="preserve"><value>Enter this number on the phone.</value></data>
+  <data name="Pairing_Paired" xml:space="preserve"><value>Paired. The phone will now connect to the Twinput dongle.</value></data>
+  <data name="Pairing_Failed" xml:space="preserve"><value>Pairing failed (wrong number, or cancelled on the phone). Try again.</value></data>
+  <data name="Pairing_Expired" xml:space="preserve"><value>Time ran out. Try again.</value></data>
+  <data name="Pairing_StartFailed" xml:space="preserve"><value>Could not start pairing. Make sure the Twinput dongle is plugged into the laptop, then try again.</value></data>
+  <data name="Pairing_Retry" xml:space="preserve"><value>Try again</value></data>
+  <data name="Forget_Confirm" xml:space="preserve"><value>This removes all phones paired with the dongle, so any phone has to be paired again.
+
+Also delete the dongle (the device whose name starts with "Twinput-") in each phone's Bluetooth settings; otherwise the phone cannot pair with it again.
+
+Continue?</value></data>
+  <data name="Forget_Done" xml:space="preserve"><value>All paired phones were removed from the dongle. Also delete the dongle in each phone's Bluetooth settings.</value></data>
+  <data name="Forget_Failed" xml:space="preserve"><value>Could not remove the paired phones. Make sure the Twinput dongle is plugged in, then try again.</value></data>
 </root>

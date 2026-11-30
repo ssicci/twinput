@@ -35,8 +35,15 @@ Requires Windows 10 (version 2004) or later, 64-bit.
 ## First-time phone setup
 
 1. Plug the Twinput dongle into a USB port of the laptop.
-2. On the phone, turn on Bluetooth, open the Bluetooth settings and pair **Twinput**. The phone remembers it, and the tray icon shows the green check once the phone is connected.
-3. *(Recommended)* Turn off the phone's **pointer acceleration**. With it on, fast mouse movements make the return to the laptop late. Turn it off in the phone's mouse settings (for example **Settings → General management → Mouse and trackpad**; the name may differ).
+2. Right-click the tray icon and choose **Pair a new phone…**. The dongle normally refuses new phones; this opens it for 60 seconds, and a window tells you what to do:
+
+   ![The pairing window shows a 6-digit number to type on the phone](docs/images/en/pairing.png)
+
+   - On the phone, turn on Bluetooth, open the Bluetooth settings and choose the dongle. Every dongle has its own name (`Twinput-` plus four characters, for example `Twinput-3F2A`); the window shows it.
+   - When the phone asks for a number, type the 6-digit number shown in the window. The window then says it is paired and closes by itself. If it fails or the time runs out, choose **Try again**.
+   - The phone remembers the dongle, so you pair each phone only once, and the dongle can move between laptops. The tray icon shows the green check once the phone is connected.
+3. Choose your phone under **Phone model** in the tray menu (for example **Galaxy Z Fold7, unfolded**). The dongle cannot read the phone's screen size, so Twinput uses the size of the model you choose to estimate where the phone cursor is. If your phone is not listed, use **Custom size…** and enter the screen size in pixels with the phone held upright. For a foldable, choose one screen (unfolded or folded) for now. Galaxy S+ and Ultra models list both resolutions (QHD+ is the panel's own; many people run FHD+ in **Settings → Display → Screen resolution**).
+4. *(Recommended)* Turn off the phone's **pointer acceleration**. With it on, fast mouse movements make the return to the laptop late. Turn it off in the phone's mouse settings (for example **Settings → General management → Mouse and trackpad**; the name may differ).
 
 ## Using it
 
@@ -87,7 +94,7 @@ So that ordinary mouse use near a screen edge does not switch to phone mode by m
 
 ![Tray menu: version, check for updates, connection help, pause, language, exit](docs/images/en/tray-menu.png)
 
-Right-click the tray icon: the version (marked "development run" when started from a build folder), **Open install folder**, **Check for updates**, **Fix connection problem…** (enabled when there is a problem or a warning), **Pause**, **Phone position…** (where the phone sits), **Start with Windows**, **Use USB cable connection (needs USB debugging)** (advanced, off by default; the next three items appear only while it is on), **Keep phone screen on while connected** (on by default; the phone screen stays lit, so mind the battery and screen burn-in; unplugging the cable restores the original setting), **Turn off phone USB debugging on exit**, **Install phone helper app…** (shown when the phone is ready), **언어 / Language**, and **Exit**.
+Right-click the tray icon: the version (marked "development run" when started from a build folder), **Open install folder**, **Check for updates**, **Fix connection problem…** (enabled when there is a problem or a warning), **Pause**, **Phone position…** (where the phone sits), **Phone model** (the phone's screen size), **Pair a new phone…** (shown when the dongle supports pairing), **Start with Windows**, **Use USB cable connection (needs USB debugging)** (advanced, off by default; the next three items appear only while it is on), **Keep phone screen on while connected** (on by default; the phone screen stays lit, so mind the battery and screen burn-in; unplugging the cable restores the original setting), **Turn off phone USB debugging on exit**, **Forget all phones paired with the dongle…** (advanced; shown when the dongle has paired phones; it asks for confirmation, and you must also delete the dongle in each phone's Bluetooth settings, or that phone cannot pair again), **Install phone helper app…** (shown when the phone is ready), **언어 / Language**, and **Exit**.
 
 ### Start with Windows
 

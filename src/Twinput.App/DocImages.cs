@@ -26,6 +26,7 @@ internal static class DocImages
             GuideImage(Path.Combine(d, "guide-debugging-off.png"), PhoneLinkProblem.DebuggingOff, PhoneLinkWarnings.None);
             GuideImage(Path.Combine(d, "guide-unauthorized.png"), PhoneLinkProblem.Unauthorized, PhoneLinkWarnings.PointerAcceleration);
             UpdateImage(Path.Combine(d, "update-window.png"));
+            PairingImage(Path.Combine(d, "pairing.png"));
             PhoneSlotImage(Path.Combine(d, "phone-position.png"));
         }
     }
@@ -65,6 +66,15 @@ internal static class DocImages
         CaptureForm(new PhoneSlotForm(monitors, slot), path);
     }
 
+    /// <summary>페어링 창: 폰이 페어링을 시작해 번호를 기다리는 화면 (가짜 링크, 예시 번호와 예시 동글 이름).</summary>
+    private static void PairingImage(string path)
+    {
+        var fake = new FakePhoneLink(_ => { });
+        var form = new PairingForm(fake);
+        form.Apply(new PhonePairing(PhonePairingStage.WaitingForPasskey, "Twinput-3F2A", "123456", DateTimeOffset.UtcNow.AddSeconds(47), 1));
+        CaptureForm(form, path);
+    }
+
     private static void GuideImage(string path, PhoneLinkProblem problem, PhoneLinkWarnings warnings)
     {
         var fake = new FakePhoneLink(_ => { });
@@ -98,7 +108,8 @@ internal static class DocImages
         var menu = new TrayMenu("Twinput v0.4.0", installed: true, Language.Auto, () => { }, () => AutostartState.On, () => { },
             () => true, () => { },
             () => CompanionState.NotInstalled, () => { },
-            () => { }, () => { }, () => { }, _ => { }, () => { }, usbLinkEnabled: () => false);   // 기본(동글) 상태: USB 전용 항목은 숨겨진다
+            () => { }, () => { }, () => { }, _ => { }, () => { }, usbLinkEnabled: () => false,   // 기본(동글) 상태: USB 전용 항목은 숨겨진다
+            pairing: () => new PhonePairing(PhonePairingStage.Closed, "Twinput-3F2A", null, null, 1), phoneModel: () => "z-fold7-unfolded");
         menu.Guide.Enabled = true;
         var strip = menu.Strip;
         strip.CreateControl();
