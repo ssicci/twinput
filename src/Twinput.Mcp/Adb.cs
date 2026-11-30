@@ -181,6 +181,11 @@ internal sealed class Adb
     {
         var psi = new ProcessStartInfo(AdbPath)
         {
+            // Never let adb inherit this server's stdin: it is the MCP client's JSON-RPC channel. `adb shell` forwards
+            // whatever it reads from stdin to the phone, so the long-running scrcpy shells (AI display, keep-awake)
+            // swallowed the client's next requests: the server then waited forever for input that had already been
+            // taken (seen as a call that never answered), or read a half message and shut down.
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
