@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define TW_FW_VERSION "0.1.0"
+#define TW_FW_VERSION "0.1.2"
 #define TW_PROTO_VERSION 1
 
 typedef enum {
@@ -34,3 +34,4 @@ void link_event(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 // Diagnostics shown in STATUS (main.c)
 extern volatile int g_last_disconnect_reason;  // -1 = none yet
 extern volatile int g_last_auth_status;        // -1 = none yet, 0 = success, else SMP failure reason
+extern volatile int g_conn_interval;           // current BLE connection interval in 1.25 ms units, 0 = not connected

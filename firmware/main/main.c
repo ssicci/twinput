@@ -13,6 +13,8 @@
 #include "esp_hidd_gatts.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "nvs_flash.h"
 
 #include "twinput.h"
@@ -114,6 +116,23 @@ static esp_hidd_dev_t *s_hid_dev;
 static volatile tw_ble_state_t s_state = TW_BLE_OFF;
 volatile int g_last_disconnect_reason = -1;
 volatile int g_last_auth_status = -1;
+volatile int g_conn_interval = 0;
+
+// Shortest connection interval Android accepts is 7.5 ms (6 units). Each interval carries at most one merged mouse
+// report, so the interval is the cursor's frame time on the phone.
+#define CONN_INT_MIN 6   // 7.5 ms
+#define CONN_INT_MAX 8   // 10 ms
+
+static void request_fast_interval(const uint8_t *bda)
+{
+    esp_ble_conn_update_params_t cp = {0};
+    memcpy(cp.bda, bda, sizeof(esp_bd_addr_t));
+    cp.min_int = CONN_INT_MIN;
+    cp.max_int = CONN_INT_MAX;
+    cp.latency = 0;
+    cp.timeout = 400;    // 4 s
+    esp_ble_gap_update_conn_params(&cp);
+}
 
 static esp_ble_adv_params_t s_adv_params = {
     .adv_int_min = 0x20,  // 20 ms
@@ -187,12 +206,49 @@ bool ble_send_keyboard(const uint8_t report[TW_KB_REPORT_LEN])
     return esp_hidd_dev_input_set(s_hid_dev, 0, REPORT_ID_KEYBOARD, (uint8_t *)report, TW_KB_REPORT_LEN) == ESP_OK;
 }
 
+// Mouse reports bypass esp_hidd_dev_input_set after the first one. That call waits for each notification's
+// confirmation before returning, which lets only one report out every second connection event (measured 66/s at
+// 7.5 ms). Keeping up to MOUSE_IN_FLIGHT notifications queued fills every connection event (up to 133/s).
+// The report's attribute handle is learned from the confirmation of the first report sent through esp_hid.
+#define MOUSE_IN_FLIGHT 3
+static SemaphoreHandle_t s_mouse_slots;          // counting: free in-flight slots
+static volatile esp_gatt_if_t s_hid_if = ESP_GATT_IF_NONE;
+static volatile uint16_t s_conn_id;
+static volatile uint16_t s_mouse_handle;         // 0 until learned
+static volatile bool s_learning_mouse;
+
+static void mouse_slots_reset(void)
+{
+    while (xSemaphoreTake(s_mouse_slots, 0) == pdTRUE) {
+    }
+    for (int i = 0; i < MOUSE_IN_FLIGHT; i++) {
+        xSemaphoreGive(s_mouse_slots);
+    }
+}
+
 bool ble_send_mouse(const uint8_t report[TW_MOUSE_REPORT_LEN])
 {
     if (s_state != TW_BLE_CONNECTED) {
         return false;
     }
-    return esp_hidd_dev_input_set(s_hid_dev, 0, REPORT_ID_MOUSE, (uint8_t *)report, TW_MOUSE_REPORT_LEN) == ESP_OK;
+    if (s_mouse_handle == 0) {
+        s_learning_mouse = true;
+        bool ok = esp_hidd_dev_input_set(s_hid_dev, 0, REPORT_ID_MOUSE, (uint8_t *)report, TW_MOUSE_REPORT_LEN) == ESP_OK;
+        s_learning_mouse = false;
+        return ok;
+    }
+    if (xSemaphoreTake(s_mouse_slots, pdMS_TO_TICKS(200)) != pdTRUE) {
+        return false;  // link stalled; the caller drops this report
+    }
+    for (int tries = 0; tries < 20 && s_state == TW_BLE_CONNECTED; tries++) {
+        if (esp_ble_gatts_send_indicate(s_hid_if, s_conn_id, s_mouse_handle, TW_MOUSE_REPORT_LEN, (uint8_t *)report,
+                                        false) == ESP_OK) {
+            return true;
+        }
+        vTaskDelay(pdMS_TO_TICKS(2));  // congested: wait for buffers
+    }
+    xSemaphoreGive(s_mouse_slots);
+    return false;
 }
 
 static void gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param)
@@ -219,10 +275,19 @@ static void gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param)
         if (param->ble_security.auth_cmpl.success) {
             g_last_auth_status = 0;
             link_event("auth=ok");
+            // Some phones ignore a parameter request sent before the link is encrypted; ask again now.
+            request_fast_interval(param->ble_security.auth_cmpl.bd_addr);
         } else {
             g_last_auth_status = param->ble_security.auth_cmpl.fail_reason;
             link_event("auth=fail reason=0x%x", param->ble_security.auth_cmpl.fail_reason);
         }
+        break;
+    case ESP_GAP_BLE_UPDATE_CONN_PARAMS_EVT:
+        if (param->update_conn_params.status == ESP_BT_STATUS_SUCCESS) {
+            g_conn_interval = param->update_conn_params.conn_int;
+        }
+        link_event("conn status=%d interval=%d latency=%d", param->update_conn_params.status,
+                   param->update_conn_params.conn_int, param->update_conn_params.latency);
         break;
     case ESP_GAP_BLE_REMOVE_BOND_DEV_COMPLETE_EVT:
         ESP_LOGI(TAG, "bond removed");
@@ -235,16 +300,23 @@ static void gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param)
 // Wrap esp_hid's GATT server handler to request encryption and a short connection interval.
 static void gatts_cb(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_ble_gatts_cb_param_t *param)
 {
+    if (event == ESP_GATTS_CONF_EVT) {
+        // Before esp_hid's handler, which releases the sender waiting in esp_hidd_dev_input_set.
+        if (s_learning_mouse && s_mouse_handle == 0 && param->conf.status == ESP_GATT_OK) {
+            s_hid_if = gatts_if;
+            s_mouse_handle = param->conf.handle;
+            link_event("mouse report handle=%u", param->conf.handle);
+        } else if (s_mouse_handle != 0 && param->conf.handle == s_mouse_handle) {
+            xSemaphoreGive(s_mouse_slots);
+        }
+    }
     esp_hidd_gatts_event_handler(event, gatts_if, param);
     if (event == ESP_GATTS_CONNECT_EVT) {
+        s_conn_id = param->connect.conn_id;
+        mouse_slots_reset();
+        g_conn_interval = param->connect.conn_params.interval;
         esp_ble_set_encryption(param->connect.remote_bda, ESP_BLE_SEC_ENCRYPT_NO_MITM);
-        esp_ble_conn_update_params_t cp = {0};
-        memcpy(cp.bda, param->connect.remote_bda, sizeof(esp_bd_addr_t));
-        cp.min_int = 0x06;   // 7.5 ms
-        cp.max_int = 0x0C;   // 15 ms
-        cp.latency = 0;
-        cp.timeout = 400;    // 4 s
-        esp_ble_gap_update_conn_params(&cp);
+        request_fast_interval(param->connect.remote_bda);
     }
 }
 
@@ -262,6 +334,8 @@ static void hidd_cb(void *handler_args, esp_event_base_t base, int32_t id, void 
         ESP_LOGI(TAG, "disconnect: %s",
                  esp_hid_disconnect_reason_str(esp_hidd_dev_transport_get(param->disconnect.dev), param->disconnect.reason));
         g_last_disconnect_reason = param->disconnect.reason;
+        g_conn_interval = 0;
+        mouse_slots_reset();
         link_event("disconnect reason=0x%x", param->disconnect.reason);
         set_state(TW_BLE_OFF);
         adv_start();
@@ -315,6 +389,7 @@ static void ble_init(void)
     };
     ESP_ERROR_CHECK(esp_ble_gap_config_adv_data(&adv));
 
+    s_mouse_slots = xSemaphoreCreateCounting(MOUSE_IN_FLIGHT, MOUSE_IN_FLIGHT);
     ESP_ERROR_CHECK(esp_ble_gatts_register_callback(gatts_cb));
     ESP_ERROR_CHECK(esp_hidd_dev_init(&s_hid_config, ESP_HID_TRANSPORT_BLE, hidd_cb, &s_hid_dev));
     esp_hidd_dev_battery_set(s_hid_dev, 100);

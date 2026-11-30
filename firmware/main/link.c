@@ -39,6 +39,7 @@ static int s_head, s_count;
 static SemaphoreHandle_t s_queue_lock;
 static SemaphoreHandle_t s_queue_ready;  // counts nothing; just wakes the sender
 static SemaphoreHandle_t s_tx_lock;
+static volatile uint32_t s_sent;  // reports handed to BLE since boot
 
 // ---- output ----
 
@@ -153,7 +154,7 @@ static void sender_task(void *arg)
                 continue;  // dropped: nothing is replayed after a reconnect
             }
             if (it.type == ITEM_KEYBOARD) {
-                ble_send_keyboard(it.kb);
+                if (ble_send_keyboard(it.kb)) s_sent++;
             } else {
                 uint8_t r[TW_MOUSE_REPORT_LEN];
                 r[0] = it.m.buttons & 0x1F;
@@ -162,7 +163,7 @@ static void sender_task(void *arg)
                 r[3] = (uint8_t)(it.m.dy & 0xFF);
                 r[4] = (uint8_t)((it.m.dy >> 8) & 0xFF);
                 r[5] = (uint8_t)(int8_t)it.m.wheel;
-                ble_send_mouse(r);
+                if (ble_send_mouse(r)) s_sent++;
             }
         }
     }
@@ -262,10 +263,11 @@ static void handle_line(char *line)
     } else if (strcmp(tok[0], "R") == 0 && n == 1) {
         cmd_release();
     } else if (strcmp(tok[0], "S") == 0 && n == 1) {
-        out_line("STATUS proto=%d fw=%s ble=%s bonds=%d queue=%d uptime=%lld reset=%d disc=%d auth=%d",
+        int iv = g_conn_interval * 125;  // 1.25 ms units → 0.01 ms
+        out_line("STATUS proto=%d fw=%s ble=%s bonds=%d queue=%d uptime=%lld reset=%d disc=%d auth=%d interval=%d.%02d sent=%lu",
                  TW_PROTO_VERSION, TW_FW_VERSION, ble_state_name(ble_state()), ble_bond_count(), queue_count(),
                  esp_timer_get_time() / 1000000, (int)esp_reset_reason(), g_last_disconnect_reason,
-                 g_last_auth_status);
+                 g_last_auth_status, iv / 100, iv % 100, (unsigned long)s_sent);
     } else if (strcmp(tok[0], "B") == 0 && n == 1) {
         queue_clear();
         ble_forget_bonds();

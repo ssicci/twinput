@@ -15,6 +15,7 @@ Source: `firmware/` (ESP-IDF project, target `esp32s3`).
 | Appearance | `0x03C1` (HID keyboard). BLE has no combined keyboard/mouse value; the mouse is announced by the report map |
 | Services | HID (0x1812), Battery (0x180F, always 100 %), Device Information (0x180A) |
 | Pairing | LE Secure Connections, bonding, Just Works (no PIN). The phone shows a "pair?" prompt once |
+| Connection interval | The dongle asks for 7.5–10 ms on connect and again after encryption (Galaxy Z Fold7 grants 7.5 ms) |
 | Bonds | Stored in the dongle's NVS; survive power cycles and firmware updates that do not erase NVS |
 | USB | The ESP32-S3's built-in USB Serial/JTAG controller (VID `303A`, PID `1001`), a CDC-ACM serial port. No driver is needed on Windows 10/11 |
 
@@ -71,7 +72,7 @@ The host should ignore any line it does not recognise: the ESP32-S3 boot ROM pri
 
 | Line | Meaning |
 |---|---|
-| `STATUS proto=1 fw=<version> ble=<state> bonds=<n> queue=<n> uptime=<s> reset=<n> disc=<n> auth=<n>` | Reply to `S`. `ble` is `off`, `advertising` or `connected`. `bonds`: number of bonded phones. `queue`: reports waiting to be sent over BLE. Diagnostics: `uptime` in seconds since boot, `reset` = ESP-IDF `esp_reset_reason()`, `disc` = last BLE disconnect reason (HCI code, −1 = none), `auth` = last pairing/encryption result (0 = success, else SMP failure reason, −1 = none). More `key=value` fields may be added; hosts must ignore unknown ones |
+| `STATUS proto=1 fw=<version> ble=<state> bonds=<n> queue=<n> uptime=<s> reset=<n> disc=<n> auth=<n> interval=<ms> sent=<n>` | Reply to `S`. `ble` is `off`, `advertising` or `connected`. `bonds`: number of bonded phones. `queue`: reports waiting to be sent over BLE. Diagnostics: `uptime` in seconds since boot, `reset` = ESP-IDF `esp_reset_reason()`, `disc` = last BLE disconnect reason (HCI code, −1 = none), `auth` = last pairing/encryption result (0 = success, else SMP failure reason, −1 = none), `interval` = current BLE connection interval in ms (0.00 when not connected), `sent` = reports handed to BLE since boot. More `key=value` fields may be added; hosts must ignore unknown ones |
 | `EVENT ble=<state>` | Sent unsolicited whenever the BLE state changes |
 | `EVENT disconnect reason=0x<hex>`, `EVENT auth=ok`, `EVENT auth=fail reason=0x<hex>` | Diagnostic events |
 | `OK` | Command done |
@@ -83,7 +84,7 @@ A host finds the dongle by opening each serial port with VID `303A`, sending `S`
 
 ```
 > S
-< STATUS proto=1 fw=0.1.0 ble=connected bonds=1 queue=0
+< STATUS proto=1 fw=0.1.2 ble=connected bonds=1 queue=0 …
 > M 120 -40 0 0          (cursor right and up)
 > M 0 0 1 0              (left button down)
 > M 0 0 0 0              (left button up)
@@ -94,7 +95,9 @@ A host finds the dongle by opening each serial port with VID `303A`, sending `S`
 
 ### Delivery to the phone
 
-BLE can send a report only every connection interval (about 7.5–15 ms on Android). The dongle keeps one queue of reports in arrival order:
+BLE delivers reports in connection events, one every connection interval (7.5 ms on the Fold7). Mouse reports are sent without waiting for each one's confirmation, with up to three in flight, so every connection event carries reports; waiting for each confirmation (as `esp_hidd_dev_input_set` does) skipped every other event and capped the mouse at 66 reports/s. Measured with 1 kHz input: about 700 reports/s reach the radio. Keyboard reports still go through `esp_hidd_dev_input_set`.
+
+The dongle keeps one queue of reports in arrival order:
 
 - A mouse input whose buttons match the last queued, not yet sent mouse report is merged into it (movement and wheel are added, clamped to the report range). A change of buttons always becomes a new report, so short clicks are never lost.
 - Keyboard reports are never merged.

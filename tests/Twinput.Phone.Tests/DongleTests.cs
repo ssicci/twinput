@@ -1,0 +1,385 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using Twinput.Contracts;
+using Twinput.Phone.Dongle;
+
+namespace Twinput.Phone.Tests;
+
+public class DongleProtocolTests
+{
+    [Fact]
+    public void Mouse_line_uses_contract_buttons_and_clamps_wheel()
+    {
+        Assert.Equal("M 12 -3 9 -127", DongleProtocol.Mouse(12, -3, PhoneMouseButtons.Left | PhoneMouseButtons.Back, -500));
+        Assert.Equal("M 0 0 16 0", DongleProtocol.Mouse(0, 0, PhoneMouseButtons.Forward, 0));
+    }
+
+    [Fact]
+    public void Large_moves_are_split_into_report_sized_lines()
+    {
+        var lines = DongleProtocol.MouseChunked(-70000, 10, PhoneMouseButtons.None, 2).ToList();
+        Assert.Equal(["M -32767 10 0 2", "M -32767 0 0 0", "M -4466 0 0 0"], lines);
+    }
+
+    [Fact]
+    public void Keyboard_line_is_hex_and_drops_trailing_empty_keys()
+    {
+        Assert.Equal("K 2 B", DongleProtocol.Keyboard(0x02, [0x0B, 0, 0, 0, 0, 0]));
+        Assert.Equal("K 0", DongleProtocol.Keyboard(0, new byte[6]));
+        Assert.Equal("K 0 90", DongleProtocol.Keyboard(0, [0x90]));          // Korean/English key passes through
+        Assert.Equal("K 1 4 5 6 7 8 9", DongleProtocol.Keyboard(1, [4, 5, 6, 7, 8, 9, 10]));
+    }
+
+    [Fact]
+    public void Status_and_events_are_parsed_and_unknown_fields_ignored()
+    {
+        var s = DongleProtocol.ParseStatus("STATUS proto=1 fw=0.1.0 ble=connected bonds=1 queue=0 uptime=5 future=x");
+        Assert.Equal(new DongleStatus(1, "0.1.0", DongleBle.Connected, 1), s);
+        Assert.Null(DongleProtocol.ParseStatus("ESP-ROM:esp32s3-20210327"));
+        Assert.Null(DongleProtocol.ParseStatus("STATUS fw=1"));
+        Assert.Equal(DongleBle.Advertising, DongleProtocol.ParseBleEvent("EVENT ble=advertising"));
+        Assert.Null(DongleProtocol.ParseBleEvent("EVENT disconnect reason=0x13"));
+    }
+}
+
+public class DongleInputProcessorTests
+{
+    private readonly List<string> _sent = [];
+    private readonly List<double> _exits = [];
+    private readonly List<int> _pauses = [];
+
+    private DongleInputProcessor Create(double gain = 1)
+    {
+        var p = new DongleInputProcessor(_sent.Add, _exits.Add, _pauses.Add);
+        p.Tracker.Gain = gain;
+        p.Tracker.SetScreen(1000, 2000);
+        return p;
+    }
+
+    [Fact]
+    public void Enter_pushes_to_the_corner_then_pauses_then_moves_along_the_edge()
+    {
+        var p = Create();
+        p.Enter(0.5, PhoneEntryEdge.Left);
+        Assert.Equal(["M -4000 -4000 0 0", "M 0 1000 0 0"], _sent);
+        Assert.Equal([60], _pauses);
+    }
+
+    [Fact]
+    public void Pushing_past_the_entry_edge_releases_and_requests_exit()
+    {
+        var p = Create();
+        p.Enter(0.25, PhoneEntryEdge.Left);
+        _sent.Clear();
+        p.Mouse(-10, 0, PhoneMouseButtons.None, 0);   // pushed 10 < 24
+        p.Mouse(-20, 0, PhoneMouseButtons.None, 0);   // pushed 30 → exit
+        Assert.Equal(["M -10 0 0 0", "R"], _sent);
+        var r = Assert.Single(_exits);
+        Assert.Equal(0.25, r, 2);
+        Assert.False(p.InPhoneMode);
+    }
+
+    [Fact]
+    public void Dragging_does_not_exit_and_buttons_pass_through()
+    {
+        var p = Create();
+        p.Enter(0.5, PhoneEntryEdge.Left);
+        _sent.Clear();
+        p.Mouse(-100, 0, PhoneMouseButtons.Left, 0);  // pushed past the edge while dragging: no exit
+        p.Mouse(50, 0, PhoneMouseButtons.Back, 0);    // back inside
+        p.Mouse(0, 0, PhoneMouseButtons.None, -3);
+        Assert.Equal(["M -100 0 1 0", "M 50 0 8 0", "M 0 0 0 -3"], _sent);
+        Assert.Empty(_exits);
+    }
+
+    [Fact]
+    public void Leave_sends_release_and_input_outside_phone_mode_is_dropped()
+    {
+        var p = Create();
+        p.Mouse(5, 5, PhoneMouseButtons.None, 0);
+        p.Keyboard(0, [4]);
+        Assert.Empty(_sent);
+        p.Enter(0, PhoneEntryEdge.Right);
+        _sent.Clear();
+        p.Keyboard(0, [0x90]);
+        p.Leave();
+        Assert.Equal(["K 0 90", "R"], _sent);
+    }
+
+    [Fact]
+    public void Resize_in_phone_mode_rehomes_at_the_same_edge_ratio()
+    {
+        var p = Create();
+        p.Enter(0.5, PhoneEntryEdge.Left);
+        _sent.Clear();
+        p.Resize(2000, 1000);
+        Assert.Equal(["M -4000 -4000 0 0", "M 0 500 0 0"], _sent);
+    }
+}
+
+public class DonglePhoneLinkTests
+{
+    internal sealed class FakeConnection : IDongleConnection
+    {
+        public readonly BlockingCollection<string> Incoming = new();
+        public readonly ConcurrentQueue<string> Written = new();
+        public volatile bool Lost;
+        public string Ble = "advertising";
+        public bool Disposed;
+
+        public void WriteLine(string line)
+        {
+            if (Lost) throw new IOException("gone");
+            Written.Enqueue(line);
+            if (line == "S") Incoming.Add($"STATUS proto=1 fw=0.1.0 ble={Ble} bonds=1 queue=0");
+        }
+
+        public string? ReadLine(TimeSpan timeout)
+        {
+            if (Lost) throw new IOException("gone");
+            return Incoming.TryTake(out var l, timeout) ? l : null;
+        }
+
+        public void Dispose() => Disposed = true;
+    }
+
+    internal sealed class FakeTransport : IDongleTransport
+    {
+        public List<string> Ports = [];
+        public FakeConnection? Next;
+        public IReadOnlyList<string> FindPorts() => Ports.ToList();
+        public IDongleConnection Open(string port) => Next ?? throw new IOException("no device");
+    }
+
+    internal static DongleLinkOptions FastOptions() => new()
+    {
+        PollInterval = TimeSpan.FromMilliseconds(20),
+        StatusInterval = TimeSpan.FromMilliseconds(50),
+        Pause = _ => { },
+    };
+
+    internal static void WaitUntil(Func<bool> cond)
+    {
+        var sw = Stopwatch.StartNew();
+        while (!cond())
+        {
+            if (sw.Elapsed > TimeSpan.FromSeconds(3)) throw new TimeoutException();
+            Thread.Sleep(10);
+        }
+    }
+
+    [Fact]
+    public async Task State_follows_dongle_presence_and_phone_connection()
+    {
+        var t = new FakeTransport();
+        await using var link = new DonglePhoneLink(t, FastOptions());
+        var states = new ConcurrentQueue<PhoneLinkState>();
+        link.StateChanged += states.Enqueue;
+        await link.StartAsync(CancellationToken.None);
+        Thread.Sleep(60);
+        Assert.Equal(PhoneLinkState.Disconnected, link.State);
+
+        var c = new FakeConnection();
+        t.Next = c;
+        t.Ports = ["COM9"];
+        WaitUntil(() => link.State == PhoneLinkState.Connecting);
+        Assert.Equal("COM9", link.Port);
+
+        c.Incoming.Add("EVENT ble=connected");
+        c.Ble = "connected";
+        WaitUntil(() => link.State == PhoneLinkState.Ready);
+
+        c.Ble = "advertising";
+        c.Incoming.Add("EVENT ble=advertising");
+        WaitUntil(() => link.State == PhoneLinkState.Connecting);
+
+        t.Ports = [];
+        c.Lost = true;
+        WaitUntil(() => link.State == PhoneLinkState.Disconnected);
+        Assert.True(c.Disposed);
+        Assert.Equal([PhoneLinkState.Connecting, PhoneLinkState.Ready, PhoneLinkState.Connecting, PhoneLinkState.Disconnected], states);
+    }
+
+    [Fact]
+    public async Task Without_a_learned_size_the_unfolded_reference_screen_is_assumed()
+    {
+        await using var guess = new DonglePhoneLink(new FakeTransport(), FastOptions());
+        Assert.Equal((1968, 2184), guess.ScreenSize);
+        await using var learned = new DonglePhoneLink(new FakeTransport(), new DongleLinkOptions { ScreenSize = (1080, 2520) });
+        Assert.Equal((1080, 2520), learned.ScreenSize);
+    }
+
+    [Fact]
+    public async Task A_port_without_a_status_reply_is_not_used()
+    {
+        var silent = new SilentConnection();
+        var t = new FakeTransport { Ports = ["COM3"] };
+        var opened = 0;
+        var transport = new DelegateTransport(() => t.Ports, _ => { opened++; return silent; });
+        var o = FastOptions();
+        await using var link = new DonglePhoneLink(transport, new DongleLinkOptions
+        {
+            PollInterval = o.PollInterval, StatusInterval = o.StatusInterval, Pause = o.Pause, ProbeTimeout = TimeSpan.FromMilliseconds(100),
+        });
+        await link.StartAsync(CancellationToken.None);
+        WaitUntil(() => opened >= 2);
+        Assert.Equal(PhoneLinkState.Disconnected, link.State);
+        Assert.True(silent.Disposed);
+    }
+
+    [Fact]
+    public async Task Input_is_sent_as_protocol_lines_only_when_ready()
+    {
+        var c = new FakeConnection { Ble = "connected" };
+        var t = new FakeTransport { Ports = ["COM9"], Next = c };
+        await using var link = new DonglePhoneLink(t, FastOptions());
+        link.SendMouse(1, 1, PhoneMouseButtons.None, 0);   // not started: ignored
+        await link.StartAsync(CancellationToken.None);
+        WaitUntil(() => link.State == PhoneLinkState.Ready);
+
+        link.Enter(0.5, PhoneEntryEdge.Left);
+        link.SendMouse(30, 0, PhoneMouseButtons.Right, 1);
+        link.SendKeyboard(0x02, [0x0B]);
+        link.Leave();
+        WaitUntil(() => c.Written.Contains("R"));
+        var input = c.Written.Where(l => l != "S").ToList();
+        Assert.Equal(4 + 1, input.Count);  // two entry moves, mouse, key, release
+        Assert.StartsWith("M -", input[0]);
+        Assert.Equal(["M 30 0 2 1", "K 2 B", "R"], input.Skip(2));
+    }
+
+    [Fact]
+    public async Task Exit_is_raised_when_the_cursor_is_pushed_back_over_the_entry_edge()
+    {
+        var c = new FakeConnection { Ble = "connected" };
+        var t = new FakeTransport { Ports = ["COM9"], Next = c };
+        await using var link = new DonglePhoneLink(t, FastOptions());
+        var exit = new TaskCompletionSource<double>();
+        link.ExitRequested += r => exit.TrySetResult(r);
+        await link.StartAsync(CancellationToken.None);
+        WaitUntil(() => link.State == PhoneLinkState.Ready);
+
+        link.Enter(0.4, PhoneEntryEdge.Left);
+        link.SendMouse(-100, 0, PhoneMouseButtons.None, 0);
+        double r = await exit.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(0.4, r, 2);
+    }
+
+    private sealed class SilentConnection : IDongleConnection
+    {
+        public bool Disposed;
+        public void WriteLine(string line) { }
+        public string? ReadLine(TimeSpan timeout) { Thread.Sleep(timeout); return null; }
+        public void Dispose() => Disposed = true;
+    }
+
+    private sealed class DelegateTransport(Func<IReadOnlyList<string>> find, Func<string, IDongleConnection> open) : IDongleTransport
+    {
+        public IReadOnlyList<string> FindPorts() => find();
+        public IDongleConnection Open(string port) => open(port);
+    }
+}
+
+public class AutoPhoneLinkTests
+{
+    private sealed class FakeLink : IPhoneLink
+    {
+        private PhoneLinkState _state;
+        public PhoneLinkState State => _state;
+        public event Action<PhoneLinkState>? StateChanged;
+        public event Action<double>? ExitRequested;
+        public List<string> Calls = [];
+        public void Set(PhoneLinkState s) { _state = s; StateChanged?.Invoke(s); }
+        public void RaiseExit(double r) => ExitRequested?.Invoke(r);
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public void Enter(double yRatio) => Calls.Add("enter");
+        public void Leave() => Calls.Add("leave");
+        public void SendMouse(int dx, int dy, PhoneMouseButtons buttons, int wheel) => Calls.Add($"mouse {dx}");
+        public void SendKeyboard(byte modifiers, ReadOnlySpan<byte> keys) => Calls.Add("key");
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private static (AutoPhoneLink Auto, DonglePhoneLinkTests.FakeConnection Conn, DonglePhoneLinkTests.FakeTransport T, DonglePhoneLink Dongle, FakeLink Adb)
+        Create(Func<((int, int), double?)?>? screen = null, PhoneScreenStore? store = null)
+    {
+        var t = new DonglePhoneLinkTests.FakeTransport();
+        var dongle = new DonglePhoneLink(t, DonglePhoneLinkTests.FastOptions());
+        var adb = new FakeLink();
+        var auto = new AutoPhoneLink(dongle, adb, screen ?? (() => null), store);
+        return (auto, new DonglePhoneLinkTests.FakeConnection(), t, dongle, adb);
+    }
+
+    [Fact]
+    public async Task Uses_adb_without_a_dongle_and_the_dongle_once_the_phone_connects_to_it()
+    {
+        var (auto, c, t, _, adb) = Create();
+        await using var _a = auto;
+        var states = new ConcurrentQueue<PhoneLinkState>();
+        auto.StateChanged += states.Enqueue;
+        await auto.StartAsync(CancellationToken.None);
+
+        adb.Set(PhoneLinkState.Ready);
+        Assert.False(auto.UsingDongle);
+        Assert.Equal(PhoneLinkState.Ready, auto.State);
+        auto.SendMouse(3, 0, PhoneMouseButtons.None, 0);
+        Assert.Contains("mouse 3", adb.Calls);
+
+        // Dongle plugged in but the phone is not connected to it yet: adb (Ready) stays in use.
+        t.Next = c;
+        t.Ports = ["COM9"];
+        DonglePhoneLinkTests.WaitUntil(() => c.Written.Contains("S"));
+        Thread.Sleep(100);
+        Assert.False(auto.UsingDongle);
+
+        // Phone connects over Bluetooth: switch, passing through Connecting so the app returns to the laptop.
+        c.Ble = "connected";
+        c.Incoming.Add("EVENT ble=connected");
+        DonglePhoneLinkTests.WaitUntil(() => auto.UsingDongle);
+        Assert.Contains("leave", adb.Calls);
+        Assert.Equal([PhoneLinkState.Ready, PhoneLinkState.Connecting, PhoneLinkState.Ready], states);
+    }
+
+    [Fact]
+    public async Task Plugged_dongle_waiting_for_the_phone_is_shown_as_connecting_when_adb_is_absent()
+    {
+        var (auto, c, t, _, _) = Create();
+        await using var _a = auto;
+        t.Next = c;
+        t.Ports = ["COM9"];
+        await auto.StartAsync(CancellationToken.None);
+        DonglePhoneLinkTests.WaitUntil(() => auto.State == PhoneLinkState.Connecting);
+        Assert.True(auto.UsingDongle);
+        Assert.Equal(PhoneLinkDiagnosis.Healthy, auto.Diagnosis);
+    }
+
+    [Fact]
+    public async Task Exit_requests_come_only_from_the_active_link()
+    {
+        var (auto, _, _, _, adb) = Create();
+        await using var _a = auto;
+        var exits = new List<double>();
+        auto.ExitRequested += exits.Add;
+        await auto.StartAsync(CancellationToken.None);
+        adb.Set(PhoneLinkState.Ready);
+        adb.RaiseExit(0.3);
+        Assert.Equal([0.3], exits);
+    }
+
+    [Fact]
+    public async Task Adb_screen_size_and_gain_are_passed_to_the_dongle_and_remembered()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "twinput-test-" + Guid.NewGuid() + ".json");
+        try
+        {
+            var store = new PhoneScreenStore(path);
+            var (auto, _, _, dongle, adb) = Create(() => ((1968, 2184), 2.5), store);
+            await using var _a = auto;
+            await auto.StartAsync(CancellationToken.None);
+            adb.Set(PhoneLinkState.Ready);
+            auto.SyncScreen();
+            DonglePhoneLinkTests.WaitUntil(() => dongle.ScreenSize == (1968, 2184));
+            Assert.Equal(new PhoneScreenStore.Entry(1968, 2184, 2.5), store.Load());
+        }
+        finally { File.Delete(path); }
+    }
+}
