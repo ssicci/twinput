@@ -125,6 +125,13 @@ public interface IPhoneLink : IAsyncDisposable
     Task<bool> ForgetPairedPhonesAsync() => Task.FromResult(false);
 
     /// <summary>
+    /// 사용자가 설정에서 고른 폰 기종의 화면 크기 (세로로 든 상태의 픽셀, 너비 x 높이). 고르지 않았으면 null.
+    /// 폰의 실제 화면 크기를 직접 알 수 없는 연결(동글)이 커서 위치 추정에 쓴다. 도우미 앱이나 USB 연결로 실제 값을 알면 그 값이 우선한다.
+    /// 어느 스레드에서나 설정할 수 있고 즉시 반환해야 한다. 지원하지 않는 구현은 무시한다.
+    /// </summary>
+    (int Width, int Height)? ChosenScreenSize { get => null; set { } }
+
+    /// <summary>
     /// 폰 감시와 연결을 시작한다. 폰이 없어도 실패하지 않고, 연결·끊김·재연결을
     /// StateChanged 로 알리며 Dispose 될 때까지 계속 동작한다.
     /// </summary>
