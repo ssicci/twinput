@@ -289,7 +289,10 @@ public class AutoPhoneLinkTests
         public event Action<PhoneLinkState>? StateChanged;
         public event Action<double>? ExitRequested;
         public List<string> Calls = [];
+        public PhoneLinkDiagnosis Diagnosis { get; private set; } = PhoneLinkDiagnosis.Healthy;
+        public event Action<PhoneLinkDiagnosis>? DiagnosisChanged;
         public void Set(PhoneLinkState s) { _state = s; StateChanged?.Invoke(s); }
+        public void SetDiagnosis(PhoneLinkProblem p) { Diagnosis = new(p, PhoneLinkWarnings.None, "adb"); DiagnosisChanged?.Invoke(Diagnosis); }
         public void RaiseExit(double r) => ExitRequested?.Invoke(r);
         public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
         public void Enter(double yRatio) => Calls.Add("enter");
@@ -349,7 +352,43 @@ public class AutoPhoneLinkTests
         await auto.StartAsync(CancellationToken.None);
         DonglePhoneLinkTests.WaitUntil(() => auto.State == PhoneLinkState.Connecting);
         Assert.True(auto.UsingDongle);
+        Assert.Equal(PhoneLinkProblem.DongleNotConnected, auto.Diagnosis.Problem);
+    }
+
+    [Fact]
+    public async Task Dongle_without_a_phone_reports_DongleNotConnected_once_and_clears_when_a_link_reaches_the_phone()
+    {
+        var (auto, c, t, _, adb) = Create();
+        await using var _a = auto;
+        adb.SetDiagnosis(PhoneLinkProblem.NoDevice);
+        var seen = new ConcurrentQueue<PhoneLinkDiagnosis>();
+        auto.DiagnosisChanged += seen.Enqueue;
+        await auto.StartAsync(CancellationToken.None);
+        Assert.Equal(PhoneLinkProblem.NoDevice, auto.Diagnosis.Problem);   // no dongle: adb's own diagnosis
+
+        t.Next = c;
+        t.Ports = ["COM9"];
+        DonglePhoneLinkTests.WaitUntil(() => auto.Diagnosis.Problem == PhoneLinkProblem.DongleNotConnected);
+        Assert.Contains("fw=0.1.0", auto.Diagnosis.Detail);
+        Assert.Contains("COM9", auto.Diagnosis.Detail);
+        c.Incoming.Add("EVENT ble=off");          // off → advertising after a disconnect must not repeat the event
+        c.Incoming.Add("EVENT ble=advertising");
+        Thread.Sleep(300);   // several STATUS polls: no repeated events for the same diagnosis
+        adb.SetDiagnosis(PhoneLinkProblem.Offline);   // adb's own changes do not matter while the dongle waits
+        Assert.Equal(PhoneLinkProblem.DongleNotConnected, auto.Diagnosis.Problem);
+        Assert.Equal(1, seen.Count(d => d.Problem == PhoneLinkProblem.DongleNotConnected));
+
+        adb.SetDiagnosis(PhoneLinkProblem.None);
+        adb.Set(PhoneLinkState.Ready);                                   // phone on the cable: adb's diagnosis again
+        Assert.Equal(PhoneLinkProblem.None, auto.Diagnosis.Problem);
+
+        adb.Set(PhoneLinkState.Disconnected);
+        Assert.Equal(PhoneLinkProblem.DongleNotConnected, auto.Diagnosis.Problem);
+        c.Ble = "connected";
+        c.Incoming.Add("EVENT ble=connected");
+        DonglePhoneLinkTests.WaitUntil(() => auto.State == PhoneLinkState.Ready);
         Assert.Equal(PhoneLinkDiagnosis.Healthy, auto.Diagnosis);
+        Assert.Equal(PhoneLinkDiagnosis.Healthy, seen.Last());
     }
 
     [Fact]
