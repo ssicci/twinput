@@ -23,6 +23,11 @@ public enum PhoneLinkProblem
     ServerFailed,
     /// <summary>서버는 떴지만 가상 마우스/키보드를 만들지 못함.</summary>
     InputDeviceFailed,
+    /// <summary>
+    /// Twinput 동글은 PC 에 꽂혀 있지만 폰과 블루투스로 연결되지 않았고, USB 케이블로도 연결돼 있지 않음
+    /// (폰 블루투스가 꺼졌거나, 아직 페어링하지 않았거나, 폰이 멀리 있음).
+    /// </summary>
+    DongleNotConnected,
 }
 
 /// <summary>동작은 하지만 품질을 떨어뜨리는 폰 설정.</summary>
