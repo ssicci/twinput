@@ -19,6 +19,11 @@
     <InternalsVisibleTo Include="Twinput.Mcp.Tests" />
   </ItemGroup>
 
+  <!-- Keep-screen-on rules shared with the tray app's phone link (same record file, same restore rules). -->
+  <ItemGroup>
+    <Compile Include="..\Twinput.Phone\KeepScreenOn\*.cs" Link="Shared\%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol" Version="2.4.0" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.1" />

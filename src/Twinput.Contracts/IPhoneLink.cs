@@ -85,6 +85,13 @@ public interface IPhoneLink : IAsyncDisposable
     CompanionState Companion => CompanionState.Unknown;
 
     /// <summary>
+    /// 연결돼 있는 동안 폰 화면이 꺼지지(그래서 잠기지) 않게 할지. 앱이 사용자 설정을 넣는다.
+    /// 켜면 구현은 폰의 원래 설정을 기억해 두었다가, 끄거나 연결이 끊기거나 Dispose 될 때 (비정상 종료 뒤에는 다음 연결 때) 되돌린다.
+    /// 지원하지 않는 구현은 무시한다. 어느 스레드에서나 설정할 수 있고 즉시 반환해야 한다.
+    /// </summary>
+    bool KeepScreenOn { get => false; set { } }
+
+    /// <summary>
     /// 폰 감시와 연결을 시작한다. 폰이 없어도 실패하지 않고, 연결·끊김·재연결을
     /// StateChanged 로 알리며 Dispose 될 때까지 계속 동작한다.
     /// </summary>

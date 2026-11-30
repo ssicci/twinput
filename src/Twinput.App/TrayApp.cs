@@ -39,6 +39,7 @@ internal sealed class TrayApp : ApplicationContext
         L.SetLanguage(settings.Language);
 
         _link = PhoneLinkFactory.Create(args, Logger.Info);   // 조립 지점은 PhoneLinkFactory 한 곳
+        KeepScreenOnOption.Apply(_link, settings);   // 링크를 만든 직후, 시작하기 전에 저장된 설정을 넣는다
         var screen = new Win32Screen();
         _controller = new ModeController(_link, screen, settings.Guard);
         _controller.ModeChanged += mode => { Logger.Info($"모드 → {mode}"); RefreshTray(); };
@@ -67,7 +68,9 @@ internal sealed class TrayApp : ApplicationContext
                 L.SetLanguage(setting);
             },
             ExitApp,
-            () => ShowSlotForm(firstTime: false));
+            () => ShowSlotForm(firstTime: false),
+            () => settings.KeepScreenOn,
+            () => { KeepScreenOnOption.Toggle(_link, settings); trayMenu!.RefreshAutostart(); });
         // 언어가 바뀌면 메뉴, 툴팁, 열려 있는 창이 바로 바뀐다.
         L.Changed += () =>
         {

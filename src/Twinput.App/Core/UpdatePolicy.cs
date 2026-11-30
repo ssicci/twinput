@@ -106,6 +106,8 @@ public sealed class SettingsStore
         public bool? CompanionPresent { get; set; }
         /// <summary>옛 PhoneEdge 에서 이름이 바뀌었다는 안내를 이미 보여 줬는지.</summary>
         public bool? LegacyNoticeShown { get; set; }
+        /// <summary>연결된 동안 폰 화면 켜짐 유지. 없으면 켜짐(기본).</summary>
+        public bool? KeepScreenOn { get; set; }
         /// <summary>0.6 의 폰 위치("right"/"left"). 0.7 은 처음 실행할 때 프로필로 옮기고 지운다.</summary>
         public string? PhoneSide { get; set; }
         /// <summary>모니터 구성마다 기억한 폰 자리.</summary>
@@ -152,10 +154,13 @@ public sealed class SettingsStore
         }
     }
 
-    /// <summary>
-    /// 마지막으로 연결했을 때 폰에 도우미 앱이 있었는지. 폰이 빠지면 엔진은 상태를 Unknown 으로 돌리므로,
-    /// 다음에 꽂을 때 "USB 디버깅 꺼짐"이 잠깐 보이는 것이 도우미 앱이 켜는 중이어서인지 판단하는 데 쓴다.
-    /// </summary>
+    /// <summary>연결된 동안 폰 화면을 켜 둘지. 기본값 true.</summary>
+    public bool KeepScreenOn
+    {
+        get => Read().KeepScreenOn ?? true;
+        set { var d = Read(); d.KeepScreenOn = value; Write(d); }
+    }
+
     /// <summary>"PhoneEdge 가 Twinput 으로 바뀌었다" 안내를 이미 보여 줬는지 (한 번만 보여 준다).</summary>
     public bool LegacyNoticeShown
     {
@@ -163,6 +168,10 @@ public sealed class SettingsStore
         set { var d = Read(); if (d.LegacyNoticeShown == value) return; d.LegacyNoticeShown = value; Write(d); }
     }
 
+    /// <summary>
+    /// 마지막으로 연결했을 때 폰에 도우미 앱이 있었는지. 폰이 빠지면 엔진은 상태를 Unknown 으로 돌리므로,
+    /// 다음에 꽂을 때 "USB 디버깅 꺼짐"이 잠깐 보이는 것이 도우미 앱이 켜는 중이어서인지 판단하는 데 쓴다.
+    /// </summary>
     public bool CompanionPresent
     {
         get => Read().CompanionPresent ?? false;

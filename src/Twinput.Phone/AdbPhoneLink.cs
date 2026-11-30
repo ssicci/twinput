@@ -37,6 +37,10 @@ public sealed class AdbPhoneLink : IPhoneLink
     private PhoneLinkDiagnosis _diagnosis = PhoneLinkDiagnosis.Healthy;
     private readonly SemaphoreSlim _wake = new(0, 1);
     private volatile string? _lastSerial;
+    private readonly ScreenKeeper _keeper;
+    private readonly SemaphoreSlim _keeperWake = new(0, 1);
+    private volatile bool _keepScreenOn;
+    private Task? _keeperTask;
 
     public AdbPhoneLink(string adbPath, string scrcpyServerPath, AdbPhoneLinkOptions? options = null, IUsbDeviceProbe? usbProbe = null)
     {
@@ -50,6 +54,8 @@ public sealed class AdbPhoneLink : IPhoneLink
         _processor = new PhoneInputProcessor(WriteToSession, RaiseExit, Thread.Sleep);
         _processor.Tracker.Gain = _options.CursorGain;
         _processor.Tracker.ExitThreshold = _options.ExitThreshold;
+        _keeper = new ScreenKeeper(new ScreenOnLease(_options.KeepScreenOnStateFile ?? ScreenOnLease.DefaultFile, "tray"),
+            ShellOutputAsync, StartStayAwakeAsync, log);
         _worker = Task.Factory.StartNew(WorkerLoop, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
     }
 
@@ -343,6 +349,7 @@ public sealed class AdbPhoneLink : IPhoneLink
         if (_supervisor != null) return Task.CompletedTask;
         var cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancellationToken);
         _supervisor = Task.Run(() => SupervisorLoop(cts.Token));
+        _keeperTask = Task.Run(() => KeeperLoop(cts.Token));
         return Task.CompletedTask;
     }
 
@@ -454,7 +461,108 @@ public sealed class AdbPhoneLink : IPhoneLink
     {
         if (Interlocked.Exchange(ref _state, (int)s) == (int)s) return;
         _adb.Log("상태: " + s);
+        WakeKeeper();
         try { StateChanged?.Invoke(s); } catch (Exception ex) { _adb.Log("StateChanged 구독자 오류: " + ex.Message); }
+    }
+
+    // ---- 화면 켜짐 유지 ----
+
+    /// <summary>
+    /// Keeps the phone screen from timing out while connected. Implemented with a second scrcpy-server instance started
+    /// with <c>stay_awake=true</c> next to the input server, so turning it on or off never interrupts input. The
+    /// phone's own setting is put back when it is turned off, the phone disconnects or the link is disposed (and,
+    /// after a crash, at the next connection); see <see cref="ScreenOnLease"/> for how this works together with the
+    /// MCP server, which uses the same mechanism.
+    /// </summary>
+    public bool KeepScreenOn
+    {
+        get => _keepScreenOn;
+        set { if (_keepScreenOn == value) return; _keepScreenOn = value; WakeKeeper(); }
+    }
+
+    private void WakeKeeper()
+    {
+        try { _keeperWake.Release(); } catch (SemaphoreFullException) { } catch (ObjectDisposedException) { }
+    }
+
+    private async Task KeeperLoop(CancellationToken ct)
+    {
+        Session? recoveredFor = null;
+        while (!ct.IsCancellationRequested)
+        {
+            var main = _session;
+            bool ready = main != null && State == PhoneLinkState.Ready;
+            bool want = _keepScreenOn && ready;
+            var retry = Timeout.InfiniteTimeSpan;
+            try
+            {
+                if (_keeper.Holding && _keeper.Ended.IsCompleted) await _keeper.ReleaseAsync("instance ended").ConfigureAwait(false);
+                if (want && !_keeper.Holding) await _keeper.HoldAsync(main!.Serial, ct).ConfigureAwait(false);
+                else if (!want && _keeper.Holding) await _keeper.ReleaseAsync(_keepScreenOn ? "disconnected" : "turned off").ConfigureAwait(false);
+                if (ready && !_keeper.Holding && recoveredFor != main)
+                {
+                    recoveredFor = main;
+                    await _keeper.RecoverAsync(main!.Serial, ct).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
+            catch (Exception ex)
+            {
+                _adb.Log("keep screen on: " + ex.Message);
+                retry = TimeSpan.FromSeconds(10);
+            }
+            await Task.WhenAny(_keeperWake.WaitAsync(retry, ct), _keeper.Ended).ConfigureAwait(false);
+        }
+        await _keeper.ReleaseAsync("closing").ConfigureAwait(false);
+    }
+
+    private async Task<string> ShellOutputAsync(string serial, string command, CancellationToken ct)
+    {
+        var (code, output) = await _adb.RunAsync(["-s", serial, "shell", command], TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
+        return code == 0 ? output : "";
+    }
+
+    /// <summary>A control-only scrcpy-server with stay_awake: no input devices, no video. Ends when its socket closes.</summary>
+    private async Task<IStayAwakeInstance> StartStayAwakeAsync(string serial, CancellationToken ct)
+    {
+        var s = new Session(serial);
+        try
+        {
+            int scid = Random.Shared.Next(1, int.MaxValue);
+            string socket = "scrcpy_" + scid.ToString("x8", CultureInfo.InvariantCulture);
+            s.Port = FreeTcpPort();
+            var (code, outp) = await _adb.RunAsync(["-s", serial, "forward", "tcp:" + s.Port, "localabstract:" + socket], TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+            if (code != 0) throw new InvalidOperationException("adb forward 실패: " + outp.Trim());
+            s.Server = _adb.StartLong(
+            [
+                "-s", serial, "shell",
+                "CLASSPATH=" + _options.DeviceServerPath, "app_process", "/", "com.genymobile.scrcpy.Server", _options.ServerVersion,
+                "scid=" + scid.ToString("x8", CultureInfo.InvariantCulture),
+                "log_level=warn", "video=false", "audio=false", "control=true", "tunnel_forward=true",
+                "send_device_meta=false", "send_dummy_byte=true", "clipboard_autosync=false", "cleanup=true", "power_on=false",
+                "stay_awake=true",
+            ], line => _adb.Log("[keep-on] " + line));
+            s.Server.Exited += (_, _) => s.Lost.TrySetResult();
+            await ConnectSocketAsync(s, ct).ConfigureAwait(false);
+            _ = Task.Run(async () =>
+            {
+                var buf = new byte[256];
+                try { while (s.Stream != null && await s.Stream.ReadAsync(buf).ConfigureAwait(false) > 0) { } } catch { }
+                s.Lost.TrySetResult();
+            });
+            return new StayAwakeSession(s, _adb);
+        }
+        catch
+        {
+            await s.DisposeAsync(_adb).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private sealed class StayAwakeSession(Session s, AdbRunner adb) : IStayAwakeInstance
+    {
+        public Task Ended => s.Lost.Task;
+        public async ValueTask StopAsync() => await s.DisposeAsync(adb).ConfigureAwait(false);
     }
 
     // ---- 감시 루프 ----
@@ -754,6 +862,10 @@ public sealed class AdbPhoneLink : IPhoneLink
         if (_supervisor != null)
         {
             try { await _supervisor.ConfigureAwait(false); } catch { }
+        }
+        if (_keeperTask != null)
+        {
+            try { await _keeperTask.ConfigureAwait(false); } catch { }
         }
         _queue.Writer.TryComplete();
         try { await _worker.ConfigureAwait(false); } catch { }

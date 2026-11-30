@@ -1,5 +1,5 @@
-using System.Globalization;
 using System.Text.Json;
+using Twinput.Phone;
 
 namespace Twinput.Mcp;
 
@@ -9,28 +9,45 @@ namespace Twinput.Mcp;
 ///
 /// How: a small scrcpy-server instance with <c>stay_awake=true</c> (no video, no input devices). scrcpy sets the global
 /// setting <c>stay_on_while_plugged_in</c> and its own clean-up process on the phone restores the previous value when
-/// the server ends, for whatever reason (stopped here, PC process killed, cable pulled). As a second line, the value
-/// from before is also written to a small file on the PC; if it is still there at the next start (for example the
-/// phone rebooted while the setting was on), it is put back then. The user's setting is never changed for good.
+/// the server ends, for whatever reason (stopped here, PC process killed, cable pulled). The tray app's "keep screen
+/// on" option uses the same mechanism; both share <see cref="ScreenOnLease"/>'s record in the Twinput data folder, so
+/// neither puts the user's value back while the other still keeps the screen on, and a value left on by a crash is
+/// put back at the next start. The user's setting is never changed for good.
 /// </summary>
-internal sealed class KeepAwake(Adb adb, string serverPath, Action<string> log) : IAsyncDisposable
+internal sealed class KeepAwake : IAsyncDisposable
 {
     public static readonly TimeSpan Linger = TimeSpan.FromMinutes(2);
 
     /// <summary>The value scrcpy sets: plugged in to AC, USB or wireless.</summary>
-    public const int ScrcpyStayOnValue = 7;
+    public const int ScrcpyStayOnValue = ScreenOnLease.StayOnValue;
 
-    private static readonly string StateFile = Path.Combine(
-        Environment.GetEnvironmentVariable("TWINPUT_MCP_STATE_DIR") is { Length: > 0 } dir
-            ? dir : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Twinput.Mcp"),
+    private static readonly string? TestDir = Environment.GetEnvironmentVariable("TWINPUT_MCP_STATE_DIR") is { Length: > 0 } d ? d : null;
+
+    /// <summary>The file earlier versions kept on their own (before the shared record); read once and removed.</summary>
+    private static readonly string LegacyFile = Path.Combine(
+        TestDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Twinput.Mcp"),
         "mcp-stay-awake.json");
 
+    private readonly Adb _adb;
+    private readonly string _serverPath;
+    private readonly Action<string> _log;
+    private readonly ScreenKeeper _keeper;
+    private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _lock = new();
-    private ScrcpyChannel? _channel;
     private Timer? _timer;
-    private bool _recovered;
+    private bool _legacyChecked;
+    private Task? _starting;
 
     internal sealed record Saved(string Serial, int Value);
+
+    public KeepAwake(Adb adb, string serverPath, Action<string> log)
+    {
+        _adb = adb;
+        _serverPath = serverPath;
+        _log = log;
+        var lease = new ScreenOnLease(TestDir != null ? Path.Combine(TestDir, "keep-screen-on.json") : ScreenOnLease.DefaultFile, "mcp");
+        _keeper = new ScreenKeeper(lease, ShellAsync, StartInstanceAsync, log);
+    }
 
     /// <summary>Called at the start of every tool call: (re)start keeping awake and move the stop time out.</summary>
     public void Touch()
@@ -39,89 +56,75 @@ internal sealed class KeepAwake(Adb adb, string serverPath, Action<string> log) 
         {
             _timer ??= new Timer(_ => _ = StopAsync("idle"), null, Timeout.Infinite, Timeout.Infinite);
             _timer.Change(Linger, Timeout.InfiniteTimeSpan);
-            if (_channel is { IsReady: true }) return;
-            _channel ??= new ScrcpyChannel(adb, serverPath, log, null, stayAwake: true);
+            if (_starting is { IsCompleted: false }) return;
+            _starting = Budget.Unbudgeted(StartAsync);
         }
-        _ = Budget.Unbudgeted(StartAsync);
     }
 
     private async Task StartAsync()
     {
+        await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            string serial = await adb.SerialAsync(cts.Token).ConfigureAwait(false);
-            if (!_recovered) { await RecoverAsync(serial, cts.Token).ConfigureAwait(false); _recovered = true; }
-            if (_channel is { IsReady: true } || _channel == null) return;
-            if (Read() is not { } saved || saved.Serial != serial)
-            {
-                string before = await adb.ShellAsync("settings get global stay_on_while_plugged_in", cts.Token, 3, "read screen-timeout setting").ConfigureAwait(false);
-                if (int.TryParse(before.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
-                    Write(new Saved(serial, value));
-            }
-            await _channel.StartInBackground().ConfigureAwait(false);
+            if (_keeper.Holding && !_keeper.Ended.IsCompleted) return;
+            if (_keeper.Holding) await _keeper.ReleaseAsync("instance ended").ConfigureAwait(false);
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            string serial = await _adb.SerialAsync(cts.Token).ConfigureAwait(false);
+            if (!_legacyChecked) { await RecoverLegacyAsync(serial, cts.Token).ConfigureAwait(false); _legacyChecked = true; }
+            await _keeper.HoldAsync(serial, cts.Token).ConfigureAwait(false);
         }
-        catch (Exception e) { log("keep-awake could not start: " + e.Message); }
+        catch (Exception e) { _log("keep-awake could not start: " + e.Message); }
+        finally { _gate.Release(); }
     }
 
-    /// <summary>
-    /// Leftover from an earlier run that did not end cleanly: if the phone still has scrcpy's value, put the saved one
-    /// back. If the value is something else, the user (or scrcpy's own clean-up) has already set it; leave it alone.
-    /// </summary>
-    private async Task RecoverAsync(string serial, CancellationToken ct)
+    /// <summary>A file from an earlier version: if the phone still has scrcpy's value, put the saved one back.</summary>
+    private async Task RecoverLegacyAsync(string serial, CancellationToken ct)
     {
-        if (Read() is not { } saved || saved.Serial != serial) return;
-        string now = await adb.ShellAsync("settings get global stay_on_while_plugged_in", ct, 3, "read screen-timeout setting").ConfigureAwait(false);
-        if (ShouldRestore(saved.Value, now))
+        Saved? saved;
+        try { saved = File.Exists(LegacyFile) ? JsonSerializer.Deserialize<Saved>(File.ReadAllText(LegacyFile)) : null; }
+        catch { saved = null; }
+        if (saved != null && saved.Serial == serial)
         {
-            await adb.ShellAsync($"settings put global stay_on_while_plugged_in {saved.Value}", ct, 3, "restore screen-timeout setting").ConfigureAwait(false);
-            log($"restored stay_on_while_plugged_in to {saved.Value} (left over from an earlier run)");
+            string now = await _adb.ShellAsync("settings get global " + ScreenOnLease.Setting, ct, 3, "read screen-timeout setting").ConfigureAwait(false);
+            if (ShouldRestore(saved.Value, now))
+            {
+                await _adb.ShellAsync($"settings put global {ScreenOnLease.Setting} {saved.Value}", ct, 3, "restore screen-timeout setting").ConfigureAwait(false);
+                _log($"restored {ScreenOnLease.Setting} to {saved.Value} (left over from an earlier run)");
+            }
         }
-        Delete();
+        try { File.Delete(LegacyFile); } catch { }
     }
 
     /// <summary>Restore only when the phone still holds what scrcpy set and it differs from the saved value.</summary>
     internal static bool ShouldRestore(int saved, string current)
-        => int.TryParse(current.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int now)
-           && now == ScrcpyStayOnValue && saved != ScrcpyStayOnValue;
+        => ScreenOnLease.Parse(current) == ScrcpyStayOnValue && saved != ScrcpyStayOnValue;
 
     public async Task StopAsync(string why)
     {
-        ScrcpyChannel? channel;
-        lock (_lock) { channel = _channel; _channel = null; _timer?.Change(Timeout.Infinite, Timeout.Infinite); }
-        if (channel == null) return;
-        await channel.DisposeAsync().ConfigureAwait(false); // the server ends; scrcpy's clean-up restores the setting
-        try
-        {
-            if (Read() is { } saved)
-            {
-                await Task.Delay(1500).ConfigureAwait(false); // give the phone-side clean-up time to run
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                string now = await adb.ShellAsync("settings get global stay_on_while_plugged_in", cts.Token, 3, "read screen-timeout setting").ConfigureAwait(false);
-                if (ShouldRestore(saved.Value, now))
-                    await adb.ShellAsync($"settings put global stay_on_while_plugged_in {saved.Value}", cts.Token, 3, "restore screen-timeout setting").ConfigureAwait(false);
-                Delete();
-            }
-        }
-        catch (Exception e) { log($"keep-awake stop ({why}): could not verify the setting, the saved value stays for the next start: {e.Message}"); }
-        log($"keep-awake stopped ({why})");
+        lock (_lock) _timer?.Change(Timeout.Infinite, Timeout.Infinite);
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try { await _keeper.ReleaseAsync(why).ConfigureAwait(false); }
+        finally { _gate.Release(); }
     }
 
-    private static Saved? Read()
+    private async Task<string> ShellAsync(string serial, string command, CancellationToken ct)
     {
-        try { return File.Exists(StateFile) ? JsonSerializer.Deserialize<Saved>(File.ReadAllText(StateFile)) : null; }
-        catch { return null; }
+        var (code, output) = await _adb.RunRawAsync(["-s", serial, "shell", command], TimeSpan.FromSeconds(5), ct, "screen-timeout setting").ConfigureAwait(false);
+        return code == 0 ? output : "";
     }
 
-    private static void Write(Saved s)
+    private async Task<IStayAwakeInstance> StartInstanceAsync(string serial, CancellationToken ct)
     {
-        try { Directory.CreateDirectory(Path.GetDirectoryName(StateFile)!); File.WriteAllText(StateFile, JsonSerializer.Serialize(s)); }
-        catch { /* the phone-side clean-up still restores */ }
+        var channel = new ScrcpyChannel(_adb, _serverPath, _log, null, stayAwake: true);
+        try { await channel.StartInBackground().WaitAsync(ct).ConfigureAwait(false); }
+        catch { await channel.DisposeAsync().ConfigureAwait(false); throw; }
+        return new Instance(channel);
     }
 
-    private static void Delete()
+    private sealed class Instance(ScrcpyChannel channel) : IStayAwakeInstance
     {
-        try { File.Delete(StateFile); } catch { }
+        public Task Ended { get; } = Task.Run(async () => { while (channel.IsRunning) await Task.Delay(1000).ConfigureAwait(false); });
+        public ValueTask StopAsync() => channel.DisposeAsync();
     }
 
     public async ValueTask DisposeAsync()

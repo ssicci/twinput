@@ -145,4 +145,6 @@ Twinput installs it over USB and sets it up for you: it gives the app permission
   <data name="Toast_LayoutOpen" xml:space="preserve"><value>Set phone position</value></data>
   <data name="Legacy_Notice" xml:space="preserve"><value>PhoneEdge has been renamed Twinput. Your settings were copied over, so you can remove PhoneEdge in Settings → Apps → Installed apps.</value></data>
   <data name="Legacy_Running" xml:space="preserve"><value>PhoneEdge is still running. Exit it first (tray icon → Exit) so the two apps do not both capture the mouse and keyboard.</value></data>
+  <data name="Menu_KeepScreenOn" xml:space="preserve"><value>Keep phone screen on while connected</value></data>
+  <data name="Menu_KeepScreenOnHint" xml:space="preserve"><value>The phone screen stays on, so mind the battery and screen burn-in. Unplugging the cable restores the original setting.</value></data>
 </root>

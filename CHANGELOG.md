@@ -3,6 +3,18 @@
 Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `---` line and the Korean notes. `## [Unreleased]` collects the changes for the next release; `scripts/release.ps1 X.Y.Z` renames it to the new version and date. The app's update window (current language only) and the GitHub release notes show the entry as written (the app UI is available in Korean and English).
 버전마다 `## [X.Y.Z] - 날짜` 항목을 두고, 영문 설명 다음에 `---` 줄과 한글 설명을 씁니다. `## [Unreleased]`에는 다음 릴리스의 변경 내용을 모아 두고, `scripts/release.ps1 X.Y.Z`가 이를 새 버전과 날짜로 바꿉니다. 업데이트 창에는 현재 언어 부분만, GitHub 릴리스 노트에는 이 내용이 그대로 나옵니다.
 
+## [0.9.0] - 2026-11-30
+
+### Added
+- **Keep phone screen on while connected** (tray menu, on by default): the phone screen no longer turns off or locks while the phone is connected. The screen stays lit, so mind the battery and screen burn-in; unplugging the cable restores the original setting. The choice is saved.
+- Tip: if the phone still locks too often, add the laptop's Bluetooth as a trusted device in the phone's Smart Lock; next to the laptop the phone then stays unlocked.
+
+---
+
+### 추가
+- **연결된 동안 폰 화면 켜짐 유지**(트레이 메뉴, 기본값 켜짐): 폰이 연결된 동안 화면이 꺼지거나 잠기지 않습니다. 화면이 계속 켜져 있으니 배터리와 화면 잔상에 유의하세요. 케이블을 빼면 원래 설정으로 돌아갑니다. 선택은 저장됩니다.
+- 팁: 잠금이 자주 걸리면 폰의 Smart Lock(신뢰할 수 있는 기기)에 노트북 블루투스를 등록하면 노트북 옆에서는 잠금 해제가 유지됩니다.
+
 ## [0.8.0] - 2026-11-27
 
 ### Changed

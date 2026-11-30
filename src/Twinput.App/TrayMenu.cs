@@ -20,6 +20,8 @@ internal sealed class TrayMenu
     public ToolStripMenuItem OpenFolder { get; }
     public ToolStripMenuItem AutostartItem { get; }
     public ToolStripMenuItem DisableDebuggingItem { get; }
+    public ToolStripMenuItem KeepScreenOnItem { get; }
+    private readonly Func<bool> _keepScreenOn;
     public ToolStripMenuItem CompanionItem { get; }
     private readonly Func<CompanionState> _companionState;
     private bool _companionBusy;
@@ -34,7 +36,7 @@ internal sealed class TrayMenu
         Func<bool> disableDebuggingOnExit, Action onToggleDisableDebugging,
         Func<CompanionState> companionState, Action onCompanion,
         Action onCheckUpdate, Action onGuide, Action onTogglePause, Action<string> onLanguage, Action onExit,
-        Action? onPhoneSlot = null)
+        Action? onPhoneSlot = null, Func<bool>? keepScreenOn = null, Action? onToggleKeepScreenOn = null)
     {
         _autostartState = autostartState;
         _versionText = versionText;
@@ -43,6 +45,8 @@ internal sealed class TrayMenu
         _disableDebuggingOnExit = disableDebuggingOnExit;
         _companionState = companionState;
         CompanionItem = new ToolStripMenuItem(null, null, (_, _) => onCompanion());
+        _keepScreenOn = keepScreenOn ?? (() => true);
+        KeepScreenOnItem = new ToolStripMenuItem(null, null, (_, _) => onToggleKeepScreenOn?.Invoke());
         DisableDebuggingItem = new ToolStripMenuItem(null, null, (_, _) => onToggleDisableDebugging());
         OpenFolder = new ToolStripMenuItem(null, null, (_, _) => onOpenFolder());
         AutostartItem = new ToolStripMenuItem(null, null, (_, _) => onToggleAutostart()) { Enabled = installed };
@@ -65,6 +69,7 @@ internal sealed class TrayMenu
         Strip.Items.Add(Pause);
         Strip.Items.Add(PhoneSlotItem);
         Strip.Items.Add(AutostartItem);
+        Strip.Items.Add(KeepScreenOnItem);
         Strip.Items.Add(DisableDebuggingItem);
         Strip.Items.Add(CompanionItem);
         Strip.Items.Add(Language);
@@ -83,6 +88,7 @@ internal sealed class TrayMenu
         var state = _installed ? _autostartState() : AutostartState.Off;
         AutostartItem.Checked = state == AutostartState.On;
         DisableDebuggingItem.Checked = _disableDebuggingOnExit();
+        KeepScreenOnItem.Checked = _keepScreenOn();
         AutostartItem.ToolTipText = state == AutostartState.DisabledInWindows ? L.T("Menu_AutostartDisabledHint") : "";
     }
 
@@ -108,6 +114,8 @@ internal sealed class TrayMenu
         Version.Text = _versionText + (_installed ? "" : L.T("Menu_DevRun"));
         OpenFolder.Text = L.T("Menu_OpenFolder");
         AutostartItem.Text = L.T("Menu_Autostart") + (_installed ? "" : L.T("Menu_AutostartDevNote"));
+        KeepScreenOnItem.Text = L.T("Menu_KeepScreenOn");
+        KeepScreenOnItem.ToolTipText = L.T("Menu_KeepScreenOnHint");
         DisableDebuggingItem.Text = L.T("Menu_DisableDebugging");
         DisableDebuggingItem.ToolTipText = L.T("Menu_DisableDebuggingHint");
         RefreshCompanion();

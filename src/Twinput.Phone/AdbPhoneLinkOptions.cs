@@ -38,6 +38,12 @@ public sealed class AdbPhoneLinkOptions
     /// <summary>Overall time limit for InstallCompanion.</summary>
     public TimeSpan CompanionInstallTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
+    /// <summary>
+    /// Where KeepScreenOn records the phone's own stay-on setting so it can be put back (shared with the MCP server).
+    /// Null: %LOCALAPPDATA%\Twinput\keep-screen-on.json.
+    /// </summary>
+    public string? KeepScreenOnStateFile { get; init; }
+
     /// <summary>진단 로그. null 이면 Debug 출력.</summary>
     public Action<string>? Log { get; init; }
 }

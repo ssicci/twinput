@@ -20,6 +20,13 @@ public sealed class FakePhoneLink : IPhoneLink
 
     public FakePhoneLink(Action<string> log) => _log = log;
 
+    private volatile bool _keepScreenOn;
+    public bool KeepScreenOn
+    {
+        get => _keepScreenOn;
+        set { _keepScreenOn = value; _log($"[fake] 화면 켜짐 유지 → {value}"); }
+    }
+
     public PhoneLinkState State => _state;
     public event Action<PhoneLinkState>? StateChanged;
     public event Action<double>? ExitRequested;

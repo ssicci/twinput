@@ -145,4 +145,6 @@ Twinput이 USB로 설치하고 설정까지 해 줍니다: USB 디버깅 설정�
   <data name="Toast_LayoutOpen" xml:space="preserve"><value>폰 위치 설정</value></data>
   <data name="Legacy_Notice" xml:space="preserve"><value>PhoneEdge가 Twinput으로 이름이 바뀌었습니다. 설정은 옮겨 왔으니 설정 → 앱 → 설치된 앱에서 PhoneEdge를 제거하세요.</value></data>
   <data name="Legacy_Running" xml:space="preserve"><value>PhoneEdge가 아직 실행 중입니다. 두 앱이 동시에 마우스와 키보드를 가로채지 않도록 PhoneEdge를 먼저 종료하세요(트레이 아이콘 → 종료).</value></data>
+  <data name="Menu_KeepScreenOn" xml:space="preserve"><value>연결된 동안 폰 화면 켜짐 유지</value></data>
+  <data name="Menu_KeepScreenOnHint" xml:space="preserve"><value>화면이 계속 켜져 있으니 배터리와 화면 잔상에 유의하세요. 케이블을 빼면 원래대로 돌아갑니다.</value></data>
 </root>
