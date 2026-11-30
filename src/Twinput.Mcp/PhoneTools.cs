@@ -155,20 +155,24 @@ public sealed class PhoneTools
         => Run(() => _phone.ScrollAsync(direction, amount, index, display, include_image, ct), ct);
 
     [McpServerTool(Name = "phone_type", Destructive = true, OpenWorld = true)]
-    [Description("Type text into the focused field. Korean, emoji and any Unicode work. ASCII is typed as key events; other " +
-                 "text is pasted through the phone clipboard, which is restored afterwards (the phone may briefly show a " +
-                 "'copied' message). Optionally tap an element first and press Enter after; in chat apps Enter may send the message." + Confirm)]
+    [Description("Type text into the focused field, exactly as given, whatever keyboard language is active: all text " +
+                 "(Korean, English, emoji) is pasted through the phone clipboard, which is restored afterwards (the phone may " +
+                 "briefly show a 'copied' message). clear replaces what the field holds. Optionally tap an element first and " +
+                 "press Enter after; in chat apps Enter may send the message. The result warns when the field does not show " +
+                 "the typed text." + Confirm)]
     public Task<CallToolResult> PhoneType(
         [Description("The text to type.")] string text,
         [Description("Press Enter after typing (default false).")] bool submit = false,
         [Description("Optional element number to tap (focus) before typing.")] int? index = null,
+        [Description("Replace the field's current text (select all first). With an empty text, just empty the field.")] bool clear = false,
         [Description(DisplayParam)] string? display = null,
         [Description(ImageParam)] bool include_image = false,
         CancellationToken ct = default)
-        => Run(() => _phone.TypeAsync(text, submit, index, display, include_image, ct), ct);
+        => Run(() => _phone.TypeAsync(text, submit, index, display, include_image, ct, clear), ct);
 
     [McpServerTool(Name = "phone_key", Destructive = false, OpenWorld = true)]
-    [Description("Press a key: back, home, recents, enter, delete, tab (on the chosen display); wake, sleep, power, " +
+    [Description("Press a key: back, home, recents, enter, delete (backspace: removes the character before the cursor; " +
+                 "to empty a field use phone_type with clear), tab (on the chosen display); wake, sleep, power, " +
                  "volume_up, volume_down, mute, notifications (whole phone). Returns the new element list.")]
     public Task<CallToolResult> PhoneKey(
         [Description("Key name.")] string key,

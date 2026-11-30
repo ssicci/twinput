@@ -39,6 +39,7 @@ internal static class Cli
         var ct = CancellationToken.None;
         string? display = null;
         int shots = 0;
+        string last = "";
         foreach (var step in steps.Length == 0 ? ["status"] : steps)
         {
             var a = step.Split(' ', 2, StringSplitOptions.TrimEntries);
@@ -50,6 +51,9 @@ internal static class Cli
             {
                 PhoneResult? r = a[0] switch
                 {
+                    // tapid <id end>: tap the first element with that resource id in the last result (test helper)
+                    "tapid" when System.Text.RegularExpressions.Regex.Match(last, $@"id={arg}\b[^\n]*@\((\d+),(\d+)\)") is { Success: true } m
+                        => await phone.TapAsync(null, double.Parse(m.Groups[1].Value), double.Parse(m.Groups[2].Value), display, false, ct),
                     "status" => await phone.StatusAsync(ct),
                     "screen" => await phone.ScreenAsync(arg.Contains("--main") ? "main" : display, true, true, ct),
                     "elements" => await phone.ScreenAsync(display, false, true, ct),
@@ -59,7 +63,9 @@ internal static class Cli
                     "scroll" => await phone.ScrollAsync(arg, 0.5, null, display, false, ct),
                     "key" => await phone.KeyAsync(arg, 1, display, false, ct),
                     "back" => await phone.KeyAsync("back", 1, display, false, ct),
-                    "type" => await phone.TypeAsync(arg.Replace(" --submit", ""), arg.EndsWith("--submit"), null, display, false, ct),
+                    "type" => await phone.TypeAsync(arg.Replace(" --submit", "").Replace(" --clear", "").Replace("--clear", ""),
+                        arg.Contains("--submit"), null, display, false, ct, clear: arg.Contains("--clear")),
+                    "del" => await phone.KeyAsync("delete", int.Parse(arg), display, false, ct),
                     "apps" => await phone.ListAppsAsync(arg.Length > 0 ? arg : null, ct),
                     "open" => await phone.OpenAppAsync(arg, display, false, ct),
                     "settings" => await phone.OpenSettingsAsync(arg, null, display, false, ct),
@@ -70,6 +76,7 @@ internal static class Cli
                 };
                 if (r == null) continue;
                 Console.WriteLine(r.Text.TrimEnd());
+                last = r.Text;
                 if (r.Jpeg != null)
                 {
                     string path = arg.Split(' ').FirstOrDefault(p => p.EndsWith(".jpg")) ?? Path.Combine(Path.GetTempPath(), $"twinput-mcp-{++shots}.jpg");

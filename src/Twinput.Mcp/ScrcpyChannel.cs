@@ -10,7 +10,7 @@ namespace Twinput.Mcp;
 /// - <b>AI display</b> (virtual mode): with <c>new_display=WxH/dpi</c> the server creates a virtual display that is
 ///   never shown on the phone. Apps the AI opens run there, so the user can keep using the phone. scrcpy only keeps the
 ///   display while it streams video, so the video socket is read and thrown away (1 fps, low bit rate).
-/// - <b>Text input</b>: SET_CLIPBOARD with paste (any Unicode, e.g. Korean) and INJECT_TEXT (ASCII, no clipboard).
+/// - <b>Text input</b>: SET_CLIPBOARD with paste, for all text (key events would go through the keyboard app's layout).
 ///   The server injects into its own display: the virtual one in virtual mode, the main screen otherwise.
 ///
 /// It runs next to the Twinput tray app's own scrcpy server because nothing is shared: its own scid (so its own
@@ -70,9 +70,8 @@ internal sealed class ScrcpyChannel(Adb adb, string serverPath, Action<string> l
     }
 
     /// <summary>
-    /// Types <paramref name="text"/> into the focused field of this channel's display. ASCII goes through INJECT_TEXT
-    /// (key events, clipboard untouched, no "copied" message); anything else is pasted through the clipboard, which is
-    /// restored afterwards when <paramref name="restoreClipboard"/> is set.
+    /// Pastes <paramref name="text"/> into the focused field of this channel's display through the phone clipboard,
+    /// which is restored afterwards when <paramref name="restoreClipboard"/> is set.
     /// </summary>
     public async Task<string> TypeAsync(string text, bool restoreClipboard, CancellationToken ct)
     {
@@ -83,13 +82,8 @@ internal sealed class ScrcpyChannel(Adb adb, string serverPath, Action<string> l
             if (!IsReady) throw new PhoneException("The text input channel is not running; call the tool again.");
             var token = Budget.Link(ct, out var owned);
             using var _ = owned;
-            if (ScrcpyMessages.IsInjectable(text))
-            {
-                foreach (var chunk in ScrcpyMessages.InjectTextChunks(text))
-                    await _control!.WriteAsync(ScrcpyMessages.InjectText(chunk), token).ConfigureAwait(false);
-                await Budget.Delay(Math.Min(1500, 50 + text.Length * 8), ct).ConfigureAwait(false); // key events are injected one by one
-                return "key events";
-            }
+            // Every text goes through the clipboard, ASCII included: key events (INJECT_TEXT, `input text`) pass through
+            // the keyboard app, and with the Korean layout active "USB A to C" came out as "ㅕ뉴 ㅁ 새 ㅊ" (measured).
             string? previous = restoreClipboard && Budget.Has(TimeSpan.FromSeconds(2)) ? await ReadClipboardAsync(token).ConfigureAwait(false) : null;
             await SetClipboardAsync(text, paste: true, token).ConfigureAwait(false);
             if (previous != null && Budget.Has(TimeSpan.FromMilliseconds(900)))

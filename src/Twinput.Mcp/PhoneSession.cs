@@ -377,7 +377,7 @@ public sealed class PhoneSession : IAsyncDisposable
     /// time; uiautomator waits for the screen to be idle). Refuses while the phone is locked.
     /// </summary>
     private Task<PhoneResult> ActAsync(string? display, bool includeImage, bool allowWhenLocked, CancellationToken ct,
-        Func<Target, ScreenState, Task<string>> action)
+        Func<Target, ScreenState, Task<string>> action, Func<IReadOnlyList<UiNode>, string?>? check = null)
         => Locked(async () =>
         {
             var before = await StateAsync(ct).ConfigureAwait(false);
@@ -406,6 +406,7 @@ public sealed class PhoneSession : IAsyncDisposable
                 {
                     Text = "The screen did not change. Do not repeat the same action; tell the user what happened instead.\n" + result.Text,
                 };
+            if (check?.Invoke(items) is string problem) result = result with { Text = problem + "\n" + result.Text };
             return result;
         }, ct);
 
@@ -446,7 +447,7 @@ public sealed class PhoneSession : IAsyncDisposable
             return $"Scrolled {direction}.";
         });
 
-    public Task<PhoneResult> TypeAsync(string text, bool submit, int? index, string? display, bool includeImage, CancellationToken ct)
+    public Task<PhoneResult> TypeAsync(string text, bool submit, int? index, string? display, bool includeImage, CancellationToken ct, bool clear = false)
         => ActAsync(display, includeImage, false, ct, async (t, s) =>
         {
             if (index != null)
@@ -455,11 +456,17 @@ public sealed class PhoneSession : IAsyncDisposable
                 await _adb.ShellAsync($"{t.Input}tap {dx} {dy}", ct, 1.5, "tap before typing").ConfigureAwait(false);
                 await Budget.Delay(300, ct).ConfigureAwait(false);
             }
+            if (clear)
+            {
+                // Select all (Ctrl+A); the paste then replaces the selection. With nothing to type, delete it instead.
+                await _adb.ShellAsync(TextInput.ClearCommand(t.Input, text.Length == 0), ct, 1.5, "select all").ConfigureAwait(false);
+                await Budget.Delay(150, ct).ConfigureAwait(false);
+            }
             string how = "";
             if (text.Length > 0) how = await (await TextChannelAsync(t, ct).ConfigureAwait(false)).TypeAsync(text, Config.RestoreClipboard, ct).ConfigureAwait(false);
             if (submit) await _adb.ShellAsync($"{t.Input}keyevent KEYCODE_ENTER", ct, 1.5, "enter").ConfigureAwait(false);
-            return $"Typed {text.Length} characters{(how.Length > 0 ? $" ({how})" : "")}{(submit ? " and pressed Enter" : "")}.";
-        });
+            return $"{(clear ? "Cleared the field and typed" : "Typed")} {text.Length} characters{(how.Length > 0 ? $" ({how})" : "")}{(submit ? " and pressed Enter" : "")}.";
+        }, check: submit ? null : items => TextInput.Check(items, text, clear));
 
     public static readonly IReadOnlyDictionary<string, string> Keys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {

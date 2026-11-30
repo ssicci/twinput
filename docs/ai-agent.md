@@ -60,7 +60,7 @@ Most tools take `display` (`"main"`, the default, or `"virtual"`). Actions also 
 | `phone_screen` | Look at a display: numbered element list (text, description, id end, flags, center point), foreground app and screen size. Adds a screenshot (JPEG, longer side about 1000 px) unless `image` is false. |
 | `phone_tap`, `phone_long_press` | Tap or long-press an element number or a point. |
 | `phone_swipe`, `phone_scroll` | Swipe between two points; scroll up, down, left or right (whole screen or inside one element). |
-| `phone_type` | Type into the focused field. Korean, emoji and any Unicode work. It can tap an element first and press Enter afterwards. |
+| `phone_type` | Type into the focused field, exactly as given, whatever keyboard language is active (Korean, English, emoji). `clear` replaces the field's text. It can tap an element first and press Enter afterwards, and warns when the field does not show the text. |
 | `phone_key` | Display keys: back, home, recents, enter, delete, tab. Phone-wide keys: wake, sleep, power, volume_up, volume_down, mute, notifications. |
 | `phone_open_app` | Start an app by its label as shown on the phone (for example `카카오톡`, `설정`) or by package name. |
 | `phone_open_settings` | Open a settings screen directly: battery, wifi, bluetooth, hotspot, display, sound, notifications, apps, app_details, location and more. |
@@ -84,7 +84,7 @@ Every action waits for the screen to settle and returns the new element list, so
 
 The display is phone-sized (at most 1080x2160) and never larger than your main screen. uiautomator clips element bounds to the main screen's size; on a test phone, elements below the main screen's height came back with empty bounds. That also means a two-pane layout on an unfolded foldable shows up as the normal one-pane phone layout here, with every element listed.
 
-**Typing.** ASCII text is sent as key events (scrcpy `INJECT_TEXT`), which leaves the clipboard alone. Other text, such as Korean, is put on the phone clipboard and pasted (`SET_CLIPBOARD` with paste). The previous clipboard text is put back afterwards; set `restoreClipboard` to `false` to skip that. Text goes to whichever display the server's scrcpy instance belongs to.
+**Typing.** All text, English included, is put on the phone clipboard and pasted (`SET_CLIPBOARD` with paste). Key events would pass through the keyboard app's current layout: with the Korean layout active, "USB A to C" came out as "ㅕ뉴 ㅁ 새 ㅊ". A paste goes in exactly as given. The previous clipboard text is put back afterwards; set `restoreClipboard` to `false` to skip that. Text goes to whichever display the server's scrcpy instance belongs to. `clear: true` selects everything in the field first (Ctrl+A), so the paste replaces it; with empty text, the field is emptied. After typing, the result checks the focused field. It warns when the field does not show the typed text, or when no text field has input focus, because then the text and any delete went nowhere (seen with a search box that showed text without being focused).
 
 **Running next to the tray app.** The two scrcpy instances share nothing:
 
@@ -122,7 +122,7 @@ The server serializes calls, but the lock is a lease that ends with the call's 5
 ## Limits
 
 - **Focus is shared (only without the helper).** Android keeps one input focus for all displays, and `uiautomator dump` reads only the focused window. In that case, before reading the hidden screen, the server sends a touch-down followed by a cancel to its center. That moves focus to it without clicking anything. If you are typing on the phone at that moment, your keyboard may close until you tap your field again. The server also checks that the element list it got belongs to the right screen, and says so when it does not.
-- **The "copied" message appears on your screen.** Pasting non-ASCII text makes the phone show a short "copied" toast on your screen, even when the paste happens on the hidden screen. scrcpy-server sets the clipboard through the normal clipboard service and offers no way to suppress it. ASCII text avoids it.
+- **The "copied" message appears on your screen.** Every paste makes the phone show a short "copied" toast on your screen, even when the paste happens on the hidden screen. scrcpy-server sets the clipboard through the normal clipboard service and offers no way to suppress it. The paste is kept anyway because it is the only way the text goes in exactly as given, whatever the keyboard language.
 - **Speed.** With the helper, an element list takes about 0.6 s, a key or tap with its new list about 1.2 s, and starting an app about 1.6-2.2 s. Without it, every list costs about 2.5 s (`uiautomator dump` starts a Java process and waits for an idle screen). Asking for an image adds about 0.5 s.
 - **The assistant's manners.** The server instructions ask it to answer status questions from `phone_status` instead of opening screens. They also ask it to leave your own dialogs, tabs and unfinished work alone, and to use a new tab or screen instead.
 - **Main screen.** With `display: "main"`, a two-pane layout (for example Settings on an unfolded foldable) lists only the focused pane. While a video or animation keeps your screen busy, the element list can be unavailable; the screenshot still works, and the server says why.

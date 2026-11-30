@@ -92,32 +92,54 @@ public class DisplayTests
 
 public class TextInputTests
 {
-    [Theory]
-    [InlineData("hello world 123!?", true)]
-    [InlineData("line1\nline2\tx", true)]
-    [InlineData("안녕", false)]
-    [InlineData("café", false)]
-    [InlineData("😀", false)]
-    public void Injectable_means_ascii_only(string text, bool expected)
-        => Assert.Equal(expected, ScrcpyMessages.IsInjectable(text));
+    private static UiNode Field(string text, bool focused = true, bool editable = true)
+        => new(text, "", "app:id/search", editable ? "android.widget.EditText" : "android.widget.TextView", "app",
+            true, false, false, editable, false, false, focused, 0, 0, 100, 50);
 
     [Fact]
-    public void InjectText_layout()
+    public void Garbled_field_is_reported()
     {
-        byte[] m = ScrcpyMessages.InjectText("wifi");
-        Assert.Equal(1, m[0]);
-        Assert.Equal(4u, BinaryPrimitives.ReadUInt32BigEndian(m.AsSpan(1)));
-        Assert.Equal("wifi", Encoding.ASCII.GetString(m, 5, 4));
-        Assert.Throws<ArgumentException>(() => ScrcpyMessages.InjectText(new string('a', 301)));
+        // Measured: Samsung keyboard in Korean mode turned key events for "USB A to C" into jamo.
+        string? warning = TextInput.Check([Field("ㅕ뉴 ㅁ 새 ㅊ")], "USB A to C", clear: false);
+        Assert.NotNull(warning);
+        Assert.Contains("does not match", warning);
     }
 
     [Fact]
-    public void Long_text_is_split_into_messages()
+    public void Field_containing_the_text_is_fine()
     {
-        var chunks = ScrcpyMessages.InjectTextChunks(new string('a', 650)).ToList();
-        Assert.Equal([300, 300, 50], chunks.Select(c => c.Length));
-        Assert.Empty(ScrcpyMessages.InjectTextChunks(""));
+        Assert.Null(TextInput.Check([Field("towild USB A to C")], "USB A to C", clear: false));
+        Assert.Null(TextInput.Check([Field("블루투스  테스트")], "블루투스 테스트", clear: false)); // spaces normalised
     }
+
+    [Fact]
+    public void Clear_needs_exactly_the_text()
+    {
+        Assert.Null(TextInput.Check([Field("wifi")], "wifi", clear: true));
+        Assert.NotNull(TextInput.Check([Field("old text wifi")], "wifi", clear: true));
+    }
+
+    [Fact]
+    public void Unfocused_text_field_is_reported()
+    {
+        // Measured: a search box showing "마우스" without focus ignored paste and delete; the tool looked successful.
+        string? warning = TextInput.Check([Field("마우스", focused: false)], "USB", clear: false);
+        Assert.NotNull(warning);
+        Assert.Contains("no text field has input focus", warning);
+        Assert.Null(TextInput.Check([], "USB", clear: false)); // no text field on screen: nothing to say
+    }
+
+    [Fact]
+    public void Clear_command_selects_all_then_deletes_only_when_nothing_is_typed()
+    {
+        Assert.Equal("input keycombination KEYCODE_CTRL_LEFT KEYCODE_A", TextInput.ClearCommand("input ", deleteSelection: false));
+        Assert.Equal("input -d 7 keycombination KEYCODE_CTRL_LEFT KEYCODE_A; input -d 7 keyevent KEYCODE_DEL",
+            TextInput.ClearCommand("input -d 7 ", deleteSelection: true));
+    }
+
+    [Fact]
+    public void Delete_key_is_backspace()
+        => Assert.Equal("KEYCODE_DEL", PhoneSession.Keys["delete"]);
 }
 
 public class ConfigAndSettingsTests

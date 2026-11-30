@@ -9,7 +9,6 @@ namespace Twinput.Mcp;
 /// </summary>
 internal static class ScrcpyMessages
 {
-    public const byte TypeInjectText = 1;
     public const byte TypeGetClipboard = 8;
     public const byte TypeSetClipboard = 9;
 
@@ -33,41 +32,6 @@ internal static class ScrcpyMessages
         t.CopyTo(buf, 14);
         return buf;
     }
-
-    /// <summary>SC_CONTROL_MSG_INJECT_TEXT_MAX_LENGTH: 300 bytes of UTF-8.</summary>
-    public const int MaxInjectTextBytes = 300;
-
-    /// <summary>
-    /// type(1) length(4) text(utf-8). The server turns each character into key events (ASCII only in practice), so it
-    /// does not touch the clipboard and shows no "copied" message.
-    /// </summary>
-    public static byte[] InjectText(string text)
-    {
-        byte[] t = Encoding.UTF8.GetBytes(text);
-        if (t.Length > MaxInjectTextBytes) throw new ArgumentException($"text too long for one message ({t.Length} bytes, max {MaxInjectTextBytes})");
-        var buf = new byte[5 + t.Length];
-        buf[0] = TypeInjectText;
-        BinaryPrimitives.WriteUInt32BigEndian(buf.AsSpan(1), (uint)t.Length);
-        t.CopyTo(buf, 5);
-        return buf;
-    }
-
-    /// <summary>Splits text into pieces that each fit one INJECT_TEXT message, never inside a character.</summary>
-    public static IEnumerable<string> InjectTextChunks(string text)
-    {
-        int start = 0;
-        while (start < text.Length)
-        {
-            int len = Math.Min(MaxInjectTextBytes, text.Length - start); // ASCII: 1 byte per char
-            while (len > 1 && Encoding.UTF8.GetByteCount(text.AsSpan(start, len)) > MaxInjectTextBytes) len--;
-            if (len < text.Length - start && char.IsHighSurrogate(text[start + len - 1])) len--;
-            yield return text.Substring(start, len);
-            start += len;
-        }
-    }
-
-    /// <summary>True when every character can be typed with INJECT_TEXT key events (printable ASCII, tab, newline).</summary>
-    public static bool IsInjectable(string text) => text.All(c => c is (>= ' ' and <= '~') or '\n' or '\t');
 
     /// <summary>type(1) copy_key(1); copy_key 0 = none (just read the current clipboard).</summary>
     public static byte[] GetClipboard() => [TypeGetClipboard, 0];
