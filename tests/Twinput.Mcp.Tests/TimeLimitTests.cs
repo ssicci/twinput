@@ -27,6 +27,7 @@ public sealed class TimeLimitTests : IDisposable
         if "%~3"=="shell" goto shell
         exit /b 0
         :execout
+        echo %4 | findstr /c:"holdpipe" >nul && (start "" /b ping -n 20 127.0.0.1 & exit /b 0)
         echo %4 | findstr /c:"uiautomator" >nul && (ping -n 30 127.0.0.1 >nul & exit /b 0)
         echo not a png
         exit /b 0
@@ -120,6 +121,33 @@ public sealed class TimeLimitTests : IDisposable
         await Assert.ThrowsAsync<StepTimeoutException>(() =>
             adb.RunAsync(["exec-out", "uiautomator dump /dev/tty"], default, 1, "uiautomator dump"));
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), $"took {sw.Elapsed.TotalSeconds:F1} s");
+    }
+
+    /// <summary>
+    /// adb exits but something it started keeps the output pipe open (as adb's own server can). The call must still
+    /// end at its limit instead of waiting for the pipe to close (here ~20 s).
+    /// </summary>
+    [Fact]
+    public async Task Output_pipe_held_open_after_exit_still_ends_at_the_limit()
+    {
+        var adb = new Adb(Path.Combine(_dir, "adb.cmd"));
+        var sw = Stopwatch.StartNew();
+        await Assert.ThrowsAsync<StepTimeoutException>(() => adb.RunAsync(["exec-out", "holdpipe"], default, 1, "held pipe"));
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), $"took {sw.Elapsed.TotalSeconds:F1} s");
+    }
+
+    [Fact]
+    public async Task Calls_after_a_hang_are_not_queued_behind_it()
+    {
+        await using var phone = new PhoneSession();
+        var tools = new PhoneTools(phone);
+        var first = tools.PhoneScreen(display: "main", image: false);   // hits the 30 s uiautomator hang
+        await Task.Delay(300);
+        var (second, took) = await Timed(() => tools.PhoneStatus());   // must not wait 30 s for the first
+        Assert.True(took < TimeSpan.FromSeconds(5.5), $"status took {took.TotalSeconds:F1} s");
+        var r1 = await first;
+        Assert.NotNull(r1);
+        Assert.NotNull(second);
     }
 
     [Fact]

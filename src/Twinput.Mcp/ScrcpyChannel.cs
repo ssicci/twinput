@@ -152,7 +152,11 @@ internal sealed class ScrcpyChannel(Adb adb, string serverPath, Action<string> l
         };
         if (virtualDisplay is { } v)
             args.AddRange(["video=true", $"new_display={v.W}x{v.H}/{v.Dpi}", "max_fps=1", "video_bit_rate=200000",
-                "send_frame_meta=false", "vd_destroy_content=true"]);
+                "send_frame_meta=false", "vd_destroy_content=true",
+                // No system decorations: no launcher or task bar of its own. With them, creating the display made the
+                // phone resolve a home activity for it, and an app registered as a secondary home (Termux:Widget on the
+                // test phone) showed up on the user's screen.
+                "vd_system_decorations=false"]);
         else
             args.Add("video=false");
         // stay_awake: the server sets stay_on_while_plugged_in and its separate clean-up process puts the old value

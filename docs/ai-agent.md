@@ -2,7 +2,7 @@
 
 `Twinput.Mcp.exe` is a small [Model Context Protocol](https://modelcontextprotocol.io) server. It lets an AI assistant such as Claude Desktop or Claude Code see and operate an Android phone connected to the PC by USB. You can ask for things like "send 'running 10 minutes late' to Minji on KakaoTalk" or "what is using my battery?". The assistant works through the phone step by step and reports back.
 
-By default the assistant works on its **own hidden screen** (a virtual display) inside the phone. It opens apps there, so you can keep using the phone while it works, and the two of you don't get in each other's way. When it should be your screen instead, the assistant uses `display: "main"`, or hands its result over with `phone_show_to_user`.
+The assistant works on **your own screen**. You watch it open apps and press buttons as if you were doing it yourself with the mouse. When you ask for work in the background, it can use a **hidden screen** instead (`display: "virtual"`, a virtual display inside the phone). It opens apps there while you keep using the phone, and `phone_show_to_user` hands its result over to your screen.
 
 It is a prototype. It runs on its own and is not part of the Twinput tray app, though both can run at the same time.
 
@@ -53,7 +53,7 @@ Restart Claude Desktop. The tools appear under the `twinput-phone` server.
 
 ## Tools
 
-Most tools take `display` (`"virtual"`, the default, or `"main"`). Actions also take `include_image`.
+Most tools take `display` (`"main"`, the default, or `"virtual"`). Actions also take `include_image`.
 
 | Tool | What it does |
 |---|---|
@@ -72,7 +72,7 @@ Every action waits for the screen to settle and returns the new element list, so
 
 ## How it works
 
-**The hidden screen.** The server starts its own copy of the scrcpy server (v5.0.1), the same program Twinput uses for its USB link, with `new_display`. That creates a virtual display that is never shown on the phone. scrcpy keeps the display only while it streams video, so the server reads the stream at 1 fps and throws it away. On the hidden screen:
+**The hidden screen.** The server starts its own copy of the scrcpy server (v5.0.1), the same program Twinput uses for its USB link, with `new_display`. That creates a virtual display that is never shown on the phone. scrcpy keeps the display only while it streams video, so the server reads the stream at 1 fps and throws it away. The display is created without system decorations, so it has no launcher or task bar of its own. On the hidden screen:
 
 - apps start with `am start --display`, as a separate task (`MULTIPLE_TASK`), so an app you have open is not pulled off your screen;
 - taps and keys go there with `input -d`, and screenshots come from `screencap -d`;
@@ -115,7 +115,9 @@ When the lock screen is showing or the phone screen is off, every action is refu
 
 ## Call log
 
-Each tool call adds one line to `%LOCALAPPDATA%\Twinput.Mcp\mcp-calls.log`: time, tool, duration, error or not, and any timeout or lock note. Arguments and screen content are never written. Use it to trace reports such as "a call never answered". The file is kept under 1 MB.
+Each tool call writes a `start` line and an end line to `%LOCALAPPDATA%\Twinput.Mcp\mcp-calls.log`. The end line has the duration, error or not, any timeout or lock note, or `CANCELLED by the client`. A `start` without an end shows a call that never finished; no `start` at all means the request never reached the server. Arguments and screen content are never written. The file is kept under 1 MB.
+
+The server serializes calls, but the lock is a lease that ends with the call's 5-second budget. A call that somehow overruns releases it at that point, so later calls never queue behind a stuck one.
 
 ## Limits
 

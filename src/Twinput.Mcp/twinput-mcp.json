@@ -1,6 +1,6 @@
 {
-  "_comment": "Twinput MCP settings. defaultDisplay: 'virtual' (a hidden display only the AI uses) or 'main' (the screen the user sees).",
-  "defaultDisplay": "virtual",
+  "_comment": "Twinput MCP settings. defaultDisplay: 'main' (the screen the user sees, so they can watch) or 'virtual' (a hidden display only the AI uses).",
+  "defaultDisplay": "main",
   "virtualDisplayMaxWidth": 1080,
   "virtualDisplayMaxHeight": 2160,
   "virtualDisplayDpi": 420,

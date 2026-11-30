@@ -16,6 +16,7 @@ Terms follow `CONTEXT.md`. A `CONTEXT.md` in a parent folder, if any, does not a
   - The USB/adb link stays and is used when no dongle is present.
 - Product name (decided 2026-11-27): **Twinput** (twin + input; Korean "트윈풋"), formerly PhoneEdge. The Velopack package id is `Twinput`; Twinput imports an old PhoneEdge install's settings on first run. The companion app keeps its Android application id `io.github.ssicci.phoneedge.companion` so installed copies keep updating and keep their permission.
 - AI phone agent (`src/Twinput.Mcp`, decided 2026-11-29): Twinput does not keep its own block list of finance or authentication apps. Protecting those apps is the apps' own job (screen-capture blocking, debugging detection); the server only carries the general instruction to confirm irreversible actions with the user.
+  - Default display (decided 2026-11-30): the user's own screen (`main`). The user expects to watch the assistant work the phone as if clicking with the mouse; the hidden virtual display is an opt-in.
   - Time budget (decided 2026-11-29): a phone reacts to an action within about 5 seconds, so every tool call returns within 5 seconds with whatever it has (marking what timed out) instead of waiting longer; no tool waits or retries without a hard limit.
 - Language: C# / .NET 8. The app targets `net8.0-windows10.0.19041.0`.
 

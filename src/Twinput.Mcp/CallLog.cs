@@ -16,6 +16,25 @@ internal static class CallLog
             ? dir : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Twinput.Mcp"),
         "mcp-calls.log");
 
+    public static void Start(string tool) => Append($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {tool,-22} start");
+
+    public static void Line(string tool, TimeSpan took, string what)
+        => Append($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {tool,-22} {took.TotalMilliseconds,6:F0} ms {what}");
+
+    private static void Append(string line)
+    {
+        try
+        {
+            lock (Gate)
+            {
+                string path = File;
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                System.IO.File.AppendAllText(path, line + Environment.NewLine);
+            }
+        }
+        catch { /* logging must never break a tool call */ }
+    }
+
     public static void Write(string tool, TimeSpan took, CallToolResult result)
     {
         try

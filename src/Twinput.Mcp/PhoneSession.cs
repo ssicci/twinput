@@ -61,8 +61,21 @@ public sealed class PhoneSession : IAsyncDisposable
         var wait = Budget.Cap(TimeSpan.FromSeconds(5), Reserve);
         if (!await _gate.WaitAsync(wait, ct).ConfigureAwait(false))
             throw new PhoneException("The previous phone command has not finished yet; try again in a moment.");
-        try { return await body().ConfigureAwait(false); }
-        finally { _gate.Release(); }
+        Task<T> work;
+        try { work = body(); }
+        catch { _gate.Release(); throw; }
+        // The lock is a lease that ends with this call's budget: work that overruns (a step that ignored its limit)
+        // must never keep later calls waiting. Its remaining steps fail fast because the budget token is cancelled.
+        var leaseEnd = Task.Delay((Budget.Current?.Remaining ?? Budget.ToolLimit) + TimeSpan.FromMilliseconds(200), CancellationToken.None);
+        if (await Task.WhenAny(work, leaseEnd).ConfigureAwait(false) == work)
+        {
+            try { return await work.ConfigureAwait(false); }
+            finally { _gate.Release(); }
+        }
+        _gate.Release();
+        _ = work.ContinueWith(t => Log("overrunning call ended late: " + t.Exception?.GetBaseException().Message), TaskContinuationOptions.OnlyOnFaulted);
+        Log("a call overran its time budget; the lock was released");
+        throw new PhoneException("This call ran out of time. Check the screen with phone_screen; do not repeat the action blindly.");
     }
 
     // ---------------- phone state and display targets ----------------

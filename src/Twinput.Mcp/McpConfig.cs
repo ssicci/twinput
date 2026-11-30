@@ -9,7 +9,7 @@ public sealed class McpConfig
     /// Where tools act when they are not told: "virtual" (a hidden display only the AI uses, so the user can keep using
     /// the phone) or "main" (the screen the user sees).
     /// </summary>
-    public string DefaultDisplay { get; set; } = "virtual";
+    public string DefaultDisplay { get; set; } = "main";
 
     /// <summary>Largest size of the AI display; the actual size also never exceeds the main screen (see VirtualDisplaySize).</summary>
     public int VirtualDisplayMaxWidth { get; set; } = 1080;

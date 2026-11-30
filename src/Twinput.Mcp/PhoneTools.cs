@@ -13,19 +13,19 @@ public sealed class PhoneTools
         "tell the user exactly what you are about to do and wait for their confirmation.";
 
     private const string DisplayParam =
-        "Where to act: \"virtual\" (the AI's own hidden screen, default; the user keeps using the phone undisturbed) or " +
-        "\"main\" (the screen the user sees). Omit to keep the display used last.";
+        "Where to act: \"main\" (the screen the user sees, default) or \"virtual\" (a hidden screen only you use, only " +
+        "when the user asks for work in the background). Omit to keep the display used last.";
 
     private const string ImageParam = "Also return a screenshot of the result (default false; the element list is returned anyway).";
 
     public const string Instructions =
-        "These tools operate the user's real Android phone over USB. By default they work on a hidden virtual display " +
-        "that only you use, so the user can keep using the phone; use display \"main\" only when the task needs the " +
-        "user's own screen. Every action returns the updated element list; read it first and ask for an image " +
+        "These tools operate the user's real Android phone over USB, on the screen the user sees: the user watches you " +
+        "open apps and press buttons as if they were doing it themselves. Use display \"virtual\" (a hidden screen) only " +
+        "when the user asks for the work to happen in the background. Every action returns the updated element list; read it first and ask for an image " +
         "(include_image or phone_screen) only when the list is not enough, e.g. no elements or a picture matters. " +
         "Prefer element numbers over coordinates; coordinates are screenshot pixels. Use phone_open_settings for " +
-        "settings screens and phone_open_app to start apps. When the result should be seen by the user, call " +
-        "phone_show_to_user." + Confirm +
+        "settings screens and phone_open_app to start apps. After working on the hidden screen, call " +
+        "phone_show_to_user when the user should see the result." + Confirm +
         " Every call answers within 5 seconds with whatever it had by then; a note says what timed out (for example " +
         "the element list while a menu or animation keeps the screen busy) and a screenshot is included instead. " +
         "For status questions (battery, charging, Wi-Fi, Bluetooth, airplane mode, volume, screen) answer from " +
@@ -49,9 +49,18 @@ public sealed class PhoneTools
         [System.Runtime.CompilerServices.CallerMemberName] string tool = "")
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        var result = await RunCore(body, ct).ConfigureAwait(false);
-        CallLog.Write(tool, watch.Elapsed, result);
-        return result;
+        CallLog.Start(tool); // a start without an end in the log shows a call that never finished
+        try
+        {
+            var result = await RunCore(body, ct).ConfigureAwait(false);
+            CallLog.Write(tool, watch.Elapsed, result);
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            CallLog.Line(tool, watch.Elapsed, "CANCELLED by the client");
+            throw;
+        }
     }
 
     private static async Task<CallToolResult> RunCore(Func<Task<PhoneResult>> body, CancellationToken ct)

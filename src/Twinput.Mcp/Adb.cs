@@ -146,23 +146,30 @@ internal sealed class Adb
         var sw = Stopwatch.StartNew();
         using var p = Process.Start(NewStartInfo(args)) ?? throw new PhoneException("could not start adb at " + AdbPath);
         var token = Budget.Link(ct, out var owned);
-        using var _ = owned;
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
-        cts.CancelAfter(limit);
+        using var ownedCts = owned;
+        // The limit is enforced by racing a timer, not only by cancelling the reads: if anything keeps the output pipe
+        // open (a process adb started), the call still ends on time, and the process tree is killed.
+        var ms = new MemoryStream();
+        var stdoutTask = p.StandardOutput.BaseStream.CopyToAsync(ms);
+        var stderrTask = p.StandardError.ReadToEndAsync();
+        var all = Task.WhenAll(stdoutTask, stderrTask, p.WaitForExitAsync());
+        var timer = Task.Delay(limit, token);
         try
         {
-            using var ms = new MemoryStream();
-            var stderr = p.StandardError.ReadToEndAsync(cts.Token);
-            await p.StandardOutput.BaseStream.CopyToAsync(ms, cts.Token).ConfigureAwait(false);
-            string err = await stderr.ConfigureAwait(false);
-            await p.WaitForExitAsync(cts.Token).ConfigureAwait(false);
-            return (p.ExitCode, ms.ToArray(), err);
+            if (await Task.WhenAny(all, timer).ConfigureAwait(false) == all)
+            {
+                await all.ConfigureAwait(false);
+                return (p.ExitCode, ms.ToArray(), await stderrTask.ConfigureAwait(false));
+            }
+            TryKill(p);
+            _ = all.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            if (ct.IsCancellationRequested) throw new OperationCanceledException(ct);
+            throw new StepTimeoutException(step, limit);
         }
-        catch (OperationCanceledException)
+        catch (Exception e) when (e is not StepTimeoutException and not OperationCanceledException)
         {
             TryKill(p);
-            if (ct.IsCancellationRequested) throw;
-            throw new StepTimeoutException(step, limit);
+            throw new PhoneException($"adb {step} failed: {e.Message}");
         }
         finally
         {

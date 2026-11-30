@@ -123,10 +123,10 @@ public class TextInputTests
 public class ConfigAndSettingsTests
 {
     [Fact]
-    public void Defaults_use_the_ai_display()
+    public void Defaults_use_the_users_screen()
     {
         var c = new McpConfig();
-        Assert.Equal("virtual", c.DefaultDisplay);
+        Assert.Equal("main", c.DefaultDisplay); // decided 2026-11-30: the user watches the assistant work
         Assert.True(c.RestoreClipboard);
     }
 
