@@ -218,6 +218,11 @@ void ble_pairing_close(void)
     link_event("pairing=closed");
 }
 
+bool ble_pairing_awaiting_answer(void)
+{
+    return s_awaiting_passkey || s_awaiting_compare;
+}
+
 uint8_t ble_io_cap(void)
 {
     return s_io_cap;
@@ -479,6 +484,7 @@ static void gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param)
             update_connected();
             if (s_pairing_open && s_pairing_attempt) {
                 link_event("pairing=paired");
+                led_flash_result(true);
                 ble_pairing_close();
             }
             // Some phones ignore a parameter request sent before the link is encrypted; ask again now.
@@ -488,6 +494,7 @@ static void gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param)
             link_event("auth=fail reason=0x%x", param->ble_security.auth_cmpl.fail_reason);
             if (s_pairing_open && s_pairing_attempt) {
                 link_event("pairing=failed reason=0x%x", param->ble_security.auth_cmpl.fail_reason);
+                led_flash_result(false);
                 ble_pairing_close();
             }
             if (!s_pairing_open) {
@@ -624,5 +631,6 @@ void app_main(void)
     ESP_ERROR_CHECK(err);
 
     link_start();
+    led_start();
     ble_init();
 }

@@ -21,6 +21,20 @@ Source: `firmware/` (ESP-IDF project, target `esp32s3`).
 
 Using the built-in USB Serial/JTAG controller (instead of a TinyUSB CDC device) keeps the same port usable by `esptool` for flashing, so Twinput can update the firmware without the user pressing the BOOT button. Firmware logs go to UART0 (GPIO43/44), never to the USB port.
 
+### Status LED
+
+The board's WS2812 RGB LED (GPIO21, GRB order) shows the dongle's state (firmware 0.3.0+). Brightness is kept low.
+
+| LED | State |
+|---|---|
+| Amber, short blink every 2 s | Waiting for the paired phone (or Bluetooth not connected) |
+| Blue, fast blink | Pairing window open |
+| Purple, fast blink | A new phone is pairing: type the passkey it shows on the PC |
+| Green, dim, steady | Phone connected |
+| Green / red for 2 s | Pairing succeeded / failed |
+
+The LED uses Espressif's `led_strip` component (pinned in `firmware/dependencies.lock`); the dongle works on if the LED cannot start.
+
 ### Build and flash
 
 ```powershell

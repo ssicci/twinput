@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define TW_FW_VERSION "0.2.2"
+#define TW_FW_VERSION "0.3.0"
 #define TW_PROTO_VERSION 1
 
 typedef enum {
@@ -32,6 +32,8 @@ int ble_pairing_seconds_left(void);
 // KeyboardOnly: the phone shows a passkey and the user types it on the PC; DisplayYesNo: numeric comparison.
 bool ble_pairing_enter_passkey(uint32_t passkey);
 bool ble_pairing_confirm(bool same);
+// True while a new phone waits for the PC's answer (passkey typed on the PC, or a comparison).
+bool ble_pairing_awaiting_answer(void);
 // Diagnostic: the IO capability used for new pairings (0 DisplayOnly, 1 DisplayYesNo, 2 KeyboardOnly,
 // 3 NoInputNoOutput, 4 KeyboardDisplay). Not stored; resets to DisplayOnly at boot.
 void ble_set_io_cap(uint8_t io_cap);
@@ -42,6 +44,10 @@ bool ble_send_mouse(const uint8_t report[TW_MOUSE_REPORT_LEN]);
 
 // USB serial link (link.c)
 void link_start(void);
+
+// Status LED (led.c)
+void led_start(void);
+void led_flash_result(bool ok);
 void link_on_ble_state(tw_ble_state_t s);
 // Prints an unsolicited "EVENT <text>" line (diagnostics).
 void link_event(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
