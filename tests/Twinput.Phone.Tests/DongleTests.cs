@@ -125,7 +125,7 @@ public class DonglePhoneLinkTests
         public readonly ConcurrentQueue<string> Written = new();
         public volatile bool Lost;
         public string Ble = "advertising";
-        public bool Disposed;
+        public volatile bool Disposed;
         /// <summary>Behave like firmware 0.2.0 (pairing control): STATUS has name/pairing/left, P and B work.</summary>
         public bool Pairing;
         public volatile bool PairingOpen;
@@ -215,7 +215,7 @@ public class DonglePhoneLinkTests
         t.Ports = [];
         c.Lost = true;
         WaitUntil(() => link.State == PhoneLinkState.Disconnected);
-        Assert.True(c.Disposed);
+        WaitUntil(() => c.Disposed);   // closed on a pool thread (a serial port can block in Dispose)
         Assert.Equal([PhoneLinkState.Connecting, PhoneLinkState.Ready, PhoneLinkState.Connecting, PhoneLinkState.Disconnected], states);
     }
 
@@ -309,7 +309,7 @@ public class DonglePhoneLinkTests
         await link.StartAsync(CancellationToken.None);
         WaitUntil(() => opened >= 2);
         Assert.Equal(PhoneLinkState.Disconnected, link.State);
-        Assert.True(silent.Disposed);
+        WaitUntil(() => silent.Disposed);
     }
 
     [Fact]
@@ -352,7 +352,7 @@ public class DonglePhoneLinkTests
 
     private sealed class SilentConnection : IDongleConnection
     {
-        public bool Disposed;
+        public volatile bool Disposed;
         public void WriteLine(string line) { }
         public string? ReadLine(TimeSpan timeout) { Thread.Sleep(timeout); return null; }
         public void Dispose() => Disposed = true;
@@ -746,13 +746,13 @@ public class DonglePairingTests
         link.SetScreen(1968, 2184);                      // learned over USB
         DonglePhoneLinkTests.WaitUntil(() => link.ScreenSize == (1968, 2184));
         link.ChosenScreenSize = (1440, 3120);            // ignored now
-        Thread.Sleep(100);
+        await link.SettledAsync().WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal((1968, 2184), link.ScreenSize);
 
         await using var remembered = new DonglePhoneLink(new DonglePhoneLinkTests.FakeTransport(), new DongleLinkOptions { ScreenSize = (1080, 2520) });
         await remembered.StartAsync(CancellationToken.None);
         remembered.ChosenScreenSize = (1440, 3120);      // a size remembered from USB wins too
-        Thread.Sleep(100);
+        await remembered.SettledAsync().WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal((1080, 2520), remembered.ScreenSize);
     }
 
@@ -865,7 +865,7 @@ public class DongleCompanionTests
 
         link.SetScreen(1968, 2184);                                    // from USB: ignored while the app reports
         link.ChosenScreenSize = (1440, 3120);                          // chosen model: ignored too
-        Thread.Sleep(100);
+        await link.SettledAsync().WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal((1080, 2520), link.ScreenSize);
 
         c.Incoming.Add("EVENT screen w=2184 h=1968 rot=1 fold=3");   // unfolded and turned
@@ -882,6 +882,7 @@ public class DongleCompanionTests
         await using var _l = link;
         c.ScreenField = "screen=1080x2520 rot=0 fold=1";
         DonglePhoneLinkTests.WaitUntil(() => link.PhoneScreen != null);
+        await link.SettledAsync().WaitAsync(TimeSpan.FromSeconds(10));   // the size is applied by the input worker
         Assert.Equal((1080, 2520), link.ScreenSize);
 
         c.Ble = "advertising";

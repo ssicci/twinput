@@ -110,14 +110,24 @@ public sealed class DonglePhoneLink : IPhoneLink
     /// <summary>Raised when the phone app's screen report changes (null when the phone disconnects). Any thread.</summary>
     public event Action<PhoneScreenReport?>? PhoneScreenChanged;
 
+    /// <summary>
+    /// Serializes "which size applies" with queuing its Resize: the phone app's report (dongle thread), the USB size and
+    /// the chosen model (other threads) each check the others and then queue a Resize. Without the lock a USB size
+    /// that checked before a report arrived could be queued after it and win over the phone app's live size.
+    /// </summary>
+    private readonly object _screenLock = new();
+
     private void ApplyPhoneScreen(PhoneScreenReport? report)
     {
-        if (report == _phoneScreen) return;
-        _phoneScreen = report;
-        if (report != null)
+        lock (_screenLock)
         {
-            Log($"phone app screen {report.Width}x{report.Height} rot={report.Rotation} fold={report.Fold}");
-            _queue.Writer.TryWrite(new Cmd(CmdKind.Resize) { A = report.Width, B = report.Height });
+            if (report == _phoneScreen) return;
+            _phoneScreen = report;
+            if (report != null)
+            {
+                Log($"phone app screen {report.Width}x{report.Height} rot={report.Rotation} fold={report.Fold}");
+                _queue.Writer.TryWrite(new Cmd(CmdKind.Resize) { A = report.Width, B = report.Height });
+            }
         }
         try { PhoneScreenChanged?.Invoke(report); } catch (Exception ex) { Log("PhoneScreenChanged subscriber error: " + ex.Message); }
     }
@@ -129,10 +139,13 @@ public sealed class DonglePhoneLink : IPhoneLink
         get => _chosenScreen;
         set
         {
-            _chosenScreen = value is { Width: > 0, Height: > 0 } ? value : null;
-            if (_screenLearned || _phoneScreen != null) return;
-            var size = _chosenScreen ?? DongleLinkOptions.DefaultScreenSize;
-            _queue.Writer.TryWrite(new Cmd(CmdKind.Resize) { A = size.Width, B = size.Height });
+            lock (_screenLock)
+            {
+                _chosenScreen = value is { Width: > 0, Height: > 0 } ? value : null;
+                if (_screenLearned || _phoneScreen != null) return;
+                var size = _chosenScreen ?? DongleLinkOptions.DefaultScreenSize;
+                _queue.Writer.TryWrite(new Cmd(CmdKind.Resize) { A = size.Width, B = size.Height });
+            }
         }
     }
 
@@ -307,9 +320,12 @@ public sealed class DonglePhoneLink : IPhoneLink
     public void SetScreen(int width, int height)
     {
         if (width <= 0 || height <= 0) return;
-        _screenLearned = true;
-        if (_phoneScreen != null) return;  // the phone app reports the live size (rotation, fold)
-        _queue.Writer.TryWrite(new Cmd(CmdKind.Resize) { A = width, B = height });
+        lock (_screenLock)
+        {
+            _screenLearned = true;
+            if (_phoneScreen != null) return;  // the phone app reports the live size (rotation, fold)
+            _queue.Writer.TryWrite(new Cmd(CmdKind.Resize) { A = width, B = height });
+        }
     }
 
     /// <summary>Sets the cursor gain (measured over USB/adb). Any thread.</summary>
@@ -349,7 +365,20 @@ public sealed class DonglePhoneLink : IPhoneLink
 
     // ---- worker ----
 
-    private enum CmdKind : byte { Enter, Leave, Mouse, Keyboard, Resize, Reset, SetGain }
+    private enum CmdKind : byte { Enter, Leave, Mouse, Keyboard, Resize, Reset, SetGain, Barrier }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, TaskCompletionSource> _barriers = new();
+    private int _barrierId;
+
+    /// <summary>Completes once the input worker has handled every command queued before this call (tests).</summary>
+    internal Task SettledAsync()
+    {
+        int id = Interlocked.Increment(ref _barrierId);
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _barriers[id] = done;
+        if (!_queue.Writer.TryWrite(new Cmd(CmdKind.Barrier) { A = id })) { _barriers.TryRemove(id, out _); done.TrySetResult(); }
+        return done.Task;
+    }
 
     private readonly record struct Cmd(CmdKind Kind)
     {
@@ -385,6 +414,7 @@ public sealed class DonglePhoneLink : IPhoneLink
                             case CmdKind.Resize: _processor.Resize(c.A, c.B); break;
                             case CmdKind.Reset: _processor.Reset(); break;
                             case CmdKind.SetGain: _processor.Tracker.Gain = c.Y; break;
+                            case CmdKind.Barrier: if (_barriers.TryRemove(c.A, out var b)) b.TrySetResult(); break;
                         }
                     }
                     catch (Exception ex)
