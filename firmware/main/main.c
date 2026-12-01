@@ -482,6 +482,7 @@ static void gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param)
             link_event("auth=ok");
             s_encrypted = true;
             update_connected();
+            companion_on_encrypted(param->ble_security.auth_cmpl.bd_addr);
             if (s_pairing_open && s_pairing_attempt) {
                 link_event("pairing=paired");
                 led_flash_result(true);
@@ -521,6 +522,9 @@ static void gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param)
 // Wrap esp_hid's GATT server handler to request encryption and a short connection interval.
 static void gatts_cb(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_ble_gatts_cb_param_t *param)
 {
+    if (companion_gatts_event(event, gatts_if, param)) {
+        return;  // the companion service's own events never reach esp_hid
+    }
     if (event == ESP_GATTS_CONF_EVT) {
         // Before esp_hid's handler, which releases the sender waiting in esp_hidd_dev_input_set.
         if (s_learning_mouse && s_mouse_handle == 0 && param->conf.status == ESP_GATT_OK) {
@@ -552,6 +556,7 @@ static void hidd_cb(void *handler_args, esp_event_base_t base, int32_t id, void 
     esp_hidd_event_data_t *param = (esp_hidd_event_data_t *)event_data;
     switch ((esp_hidd_event_t)id) {
     case ESP_HIDD_START_EVENT:
+        companion_register();  // after esp_hid has created its services
         adv_start();
         break;
     case ESP_HIDD_CONNECT_EVENT:
@@ -563,6 +568,7 @@ static void hidd_cb(void *handler_args, esp_event_base_t base, int32_t id, void 
                  esp_hid_disconnect_reason_str(esp_hidd_dev_transport_get(param->disconnect.dev), param->disconnect.reason));
         s_link_up = false;
         s_encrypted = false;
+        companion_reset();
         g_last_disconnect_reason = param->disconnect.reason;
         g_conn_interval = 0;
         mouse_slots_reset();

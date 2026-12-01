@@ -2,9 +2,12 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
-#define TW_FW_VERSION "0.3.0"
+#include "esp_gatts_api.h"
+
+#define TW_FW_VERSION "0.4.1"
 #define TW_PROTO_VERSION 1
 
 typedef enum {
@@ -44,6 +47,13 @@ bool ble_send_mouse(const uint8_t report[TW_MOUSE_REPORT_LEN]);
 
 // USB serial link (link.c)
 void link_start(void);
+
+// Companion service (companion.c): screen size, rotation, fold state and model from the phone app.
+void companion_register(void);
+void companion_reset(void);
+void companion_on_encrypted(const uint8_t *bda);
+bool companion_gatts_event(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_ble_gatts_cb_param_t *param);
+int companion_status(char *buf, size_t size);
 
 // Status LED (led.c)
 void led_start(void);
