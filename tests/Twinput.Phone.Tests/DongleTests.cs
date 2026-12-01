@@ -126,12 +126,29 @@ public class DonglePhoneLinkTests
         public volatile bool Lost;
         public string Ble = "advertising";
         public bool Disposed;
+        /// <summary>Behave like firmware 0.2.0 (pairing control): STATUS has name/pairing/left, P and B work.</summary>
+        public bool Pairing;
+        public volatile bool PairingOpen;
+        public volatile int Bonds = 1;
+        public volatile bool AwaitingEntry;
 
         public void WriteLine(string line)
         {
             if (Lost) throw new IOException("gone");
             Written.Enqueue(line);
-            if (line == "S") Incoming.Add($"STATUS proto=1 fw=0.1.0 ble={Ble} bonds=1 queue=0");
+            if (line == "S")
+                Incoming.Add(Pairing
+                    ? $"STATUS proto=1 fw=0.2.0 ble={Ble} bonds={Bonds} queue=0 name=Twinput-5686 pairing={(PairingOpen ? "open" : "closed")} left={(PairingOpen ? 60 : 0)} uptime=1"
+                    : $"STATUS proto=1 fw=0.1.0 ble={Ble} bonds=1 queue=0");
+            else if (Pairing && line.StartsWith("P "))
+            {
+                int sec = int.Parse(line[2..]);
+                Incoming.Add("OK");
+                PairingOpen = sec > 0;
+                Incoming.Add(sec > 0 ? $"EVENT pairing=open seconds={sec}" : "EVENT pairing=closed");
+            }
+            else if (Pairing && line == "B") { Bonds = 0; Incoming.Add("OK"); }
+            else if (Pairing && line.StartsWith("N ")) Incoming.Add(AwaitingEntry ? "OK" : "ERR nothing to answer");
         }
 
         public string? ReadLine(TimeSpan timeout)
@@ -574,5 +591,193 @@ public class AutoPhoneLinkTests
         auto.UsbLinkEnabled = true;
         auto.SyncScreen();
         DonglePhoneLinkTests.WaitUntil(() => dongle.ScreenSize == (1000, 2000));
+    }
+}
+
+public class DonglePairingTests
+{
+    private static DongleLinkOptions Options(Action<string>? log = null) => new()
+    {
+        PollInterval = TimeSpan.FromMilliseconds(20),
+        StatusInterval = TimeSpan.FromMilliseconds(50),
+        Pause = _ => { },
+        PairingResultHold = TimeSpan.FromMilliseconds(150),
+        Log = log,
+    };
+
+    private static async Task<(DonglePhoneLink Link, DonglePhoneLinkTests.FakeConnection Conn)> Start(bool pairing = true)
+    {
+        var c = new DonglePhoneLinkTests.FakeConnection { Ble = "connected", Pairing = pairing };
+        var link = new DonglePhoneLink(new DonglePhoneLinkTests.FakeTransport { Ports = ["COM5"], Next = c }, Options());
+        await link.StartAsync(CancellationToken.None);
+        DonglePhoneLinkTests.WaitUntil(() => link.State == PhoneLinkState.Ready);
+        return (link, c);
+    }
+
+    [Fact]
+    public void Status_and_pairing_events_of_firmware_0_2_are_parsed()
+    {
+        var s = DongleProtocol.ParseStatus("STATUS proto=1 fw=0.2.0 ble=advertising bonds=-1 queue=0 name=Twinput-5686 pairing=open left=42 uptime=3");
+        Assert.Equal(new DongleStatus(1, "0.2.0", DongleBle.Advertising, 0, "Twinput-5686", true, 42), s);
+        Assert.Null(DongleProtocol.ParseStatus("STATUS proto=1 fw=0.1.2 ble=connected bonds=1")!.PairingOpen);
+        Assert.Equal(new DonglePairingEvent("passkey", null, "012345", null), DongleProtocol.ParsePairingEvent("EVENT pairing=passkey passkey=012345"));
+        Assert.Equal(new DonglePairingEvent("open", 60, null, null), DongleProtocol.ParsePairingEvent("EVENT pairing=open seconds=60"));
+        Assert.Null(DongleProtocol.ParsePairingEvent("EVENT ble=connected"));
+        Assert.Equal("P 60", DongleProtocol.Pairing(60));
+        Assert.Equal("P 600", DongleProtocol.Pairing(9999));
+    }
+
+    [Fact]
+    public async Task Old_firmware_reports_pairing_as_unsupported()
+    {
+        var (link, _) = await Start(pairing: false);
+        await using var _l = link;
+        Assert.Equal(PhonePairingStage.Unsupported, link.Pairing.Stage);
+        Assert.False(await link.OpenPairingAsync(TimeSpan.FromSeconds(60)));
+    }
+
+    [Fact]
+    public async Task Pairing_opens_shows_the_passkey_and_settles_to_closed_after_success()
+    {
+        var (link, c) = await Start();
+        await using var _l = link;
+        DonglePhoneLinkTests.WaitUntil(() => link.Pairing.Stage == PhonePairingStage.Closed);
+        Assert.Equal("Twinput-5686", link.Pairing.DeviceName);
+        Assert.Equal(1, link.Pairing.PairedPhones);
+        var seen = new ConcurrentQueue<PhonePairing>();
+        link.PairingChanged += seen.Enqueue;
+
+        Assert.True(await link.OpenPairingAsync(TimeSpan.FromSeconds(60)));
+        Assert.Contains("P 60", c.Written);
+        Assert.Equal(PhonePairingStage.Open, link.Pairing.Stage);
+        Assert.InRange((link.Pairing.ExpiresAt!.Value - DateTimeOffset.UtcNow).TotalSeconds, 55, 61);
+
+        c.Incoming.Add("EVENT pairing=passkey passkey=012345");
+        DonglePhoneLinkTests.WaitUntil(() => link.Pairing.Stage == PhonePairingStage.WaitingForPasskey);
+        Assert.Equal("012345", link.Pairing.Passkey);
+        Thread.Sleep(120);   // STATUS polls (pairing=open) must not wipe the passkey
+        Assert.Equal("012345", link.Pairing.Passkey);
+
+        c.Bonds = 2;
+        c.PairingOpen = false;
+        c.Incoming.Add("EVENT pairing=paired");
+        c.Incoming.Add("EVENT pairing=closed");
+        DonglePhoneLinkTests.WaitUntil(() => seen.Any(p => p.Stage == PhonePairingStage.Paired));
+        DonglePhoneLinkTests.WaitUntil(() => link.Pairing.Stage == PhonePairingStage.Closed);
+        DonglePhoneLinkTests.WaitUntil(() => link.Pairing.PairedPhones == 2);
+        Assert.Null(link.Pairing.Passkey);
+    }
+
+    [Fact]
+    public async Task Keyboard_entry_waits_for_the_passkey_typed_on_the_PC()
+    {
+        var (link, c) = await Start();
+        await using var _l = link;
+        Assert.True(await link.OpenPairingAsync(TimeSpan.FromSeconds(120)));
+        Assert.False(await link.SubmitPasskeyAsync("028199"));          // nothing to answer yet
+
+        c.AwaitingEntry = true;
+        c.Incoming.Add("EVENT pairing=enter");
+        DonglePhoneLinkTests.WaitUntil(() => link.Pairing.Stage == PhonePairingStage.WaitingForPasskey);
+        Assert.Null(link.Pairing.Passkey);                              // the phone shows it, not the PC
+        Assert.False(await link.SubmitPasskeyAsync("12345"));           // not six digits
+        Assert.False(await link.SubmitPasskeyAsync("12a456"));
+        Assert.True(await link.SubmitPasskeyAsync("028199"));           // leading zero kept
+        Assert.Contains("N 028199", c.Written);
+
+        c.PairingOpen = false;
+        c.Incoming.Add("EVENT pairing=paired");
+        c.Incoming.Add("EVENT pairing=closed");
+        DonglePhoneLinkTests.WaitUntil(() => link.Pairing.Stage == PhonePairingStage.Closed);
+    }
+
+    [Fact]
+    public async Task A_wrong_passkey_shows_failed_then_closed()
+    {
+        var (link, c) = await Start();
+        await using var _l = link;
+        var seen = new ConcurrentQueue<PhonePairing>();
+        link.PairingChanged += seen.Enqueue;
+        Assert.True(await link.OpenPairingAsync(TimeSpan.FromSeconds(30)));
+        Assert.Contains("P 30", c.Written);
+        c.Incoming.Add("EVENT pairing=passkey passkey=999999");
+        c.PairingOpen = false;
+        c.Incoming.Add("EVENT pairing=failed reason=0x4");
+        c.Incoming.Add("EVENT pairing=closed");
+        DonglePhoneLinkTests.WaitUntil(() => seen.Any(p => p.Stage == PhonePairingStage.Failed));
+        DonglePhoneLinkTests.WaitUntil(() => link.Pairing.Stage == PhonePairingStage.Closed);
+    }
+
+    [Fact]
+    public async Task Closing_and_forgetting_send_the_commands()
+    {
+        var (link, c) = await Start();
+        await using var _l = link;
+        Assert.True(await link.OpenPairingAsync(TimeSpan.FromSeconds(60)));
+        link.ClosePairing();
+        DonglePhoneLinkTests.WaitUntil(() => link.Pairing.Stage == PhonePairingStage.Closed);
+        Assert.Contains("P 0", c.Written);
+
+        Assert.True(await link.ForgetPairedPhonesAsync());
+        Assert.Contains("B", c.Written);
+        Assert.Equal(0, link.Pairing.PairedPhones);
+    }
+
+    [Fact]
+    public async Task Losing_the_dongle_makes_pairing_unsupported()
+    {
+        var (link, c) = await Start();
+        await using var _l = link;
+        DonglePhoneLinkTests.WaitUntil(() => link.Pairing.Stage == PhonePairingStage.Closed);
+        c.Lost = true;
+        DonglePhoneLinkTests.WaitUntil(() => link.Pairing.Stage == PhonePairingStage.Unsupported);
+        Assert.False(await link.OpenPairingAsync(TimeSpan.FromSeconds(60)));
+    }
+
+    [Fact]
+    public async Task The_chosen_model_is_used_until_a_size_is_learned_over_USB()
+    {
+        await using var link = new DonglePhoneLink(new DonglePhoneLinkTests.FakeTransport(), Options());
+        await link.StartAsync(CancellationToken.None);
+        link.ChosenScreenSize = (1080, 2340);
+        DonglePhoneLinkTests.WaitUntil(() => link.ScreenSize == (1080, 2340));
+        link.SetScreen(1968, 2184);                      // learned over USB
+        DonglePhoneLinkTests.WaitUntil(() => link.ScreenSize == (1968, 2184));
+        link.ChosenScreenSize = (1440, 3120);            // ignored now
+        Thread.Sleep(100);
+        Assert.Equal((1968, 2184), link.ScreenSize);
+
+        await using var remembered = new DonglePhoneLink(new DonglePhoneLinkTests.FakeTransport(), new DongleLinkOptions { ScreenSize = (1080, 2520) });
+        await remembered.StartAsync(CancellationToken.None);
+        remembered.ChosenScreenSize = (1440, 3120);      // a size remembered from USB wins too
+        Thread.Sleep(100);
+        Assert.Equal((1080, 2520), remembered.ScreenSize);
+    }
+
+    [Fact]
+    public async Task AutoPhoneLink_passes_pairing_and_the_chosen_model_to_the_dongle()
+    {
+        var c = new DonglePhoneLinkTests.FakeConnection { Ble = "connected", Pairing = true };
+        var dongle = new DonglePhoneLink(new DonglePhoneLinkTests.FakeTransport { Ports = ["COM5"], Next = c }, Options());
+        await using var auto = new AutoPhoneLink(dongle, new NoLink(), () => null);
+        await auto.StartAsync(CancellationToken.None);
+        DonglePhoneLinkTests.WaitUntil(() => auto.Pairing.Stage == PhonePairingStage.Closed);
+        Assert.True(await auto.OpenPairingAsync(TimeSpan.FromSeconds(60)));
+        Assert.Equal(PhonePairingStage.Open, auto.Pairing.Stage);
+        auto.ChosenScreenSize = (1080, 2340);
+        Assert.Equal((1080, 2340), dongle.ChosenScreenSize);
+    }
+
+    private sealed class NoLink : IPhoneLink
+    {
+        public PhoneLinkState State => PhoneLinkState.Disconnected;
+        public event Action<PhoneLinkState>? StateChanged { add { } remove { } }
+        public event Action<double>? ExitRequested { add { } remove { } }
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public void Enter(double yRatio) { }
+        public void Leave() { }
+        public void SendMouse(int dx, int dy, PhoneMouseButtons buttons, int wheel) { }
+        public void SendKeyboard(byte modifiers, ReadOnlySpan<byte> keys) { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

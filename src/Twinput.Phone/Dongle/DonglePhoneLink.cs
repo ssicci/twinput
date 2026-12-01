@@ -44,6 +44,9 @@ public sealed class DongleLinkOptions
     /// <summary>How long to wait for the first STATUS after opening a port.</summary>
     public TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromSeconds(1);
 
+    /// <summary>How long a pairing result (Paired or Failed) stays visible before the stage returns to Closed.</summary>
+    public TimeSpan PairingResultHold { get; init; } = TimeSpan.FromSeconds(3);
+
     public Action<string>? Log { get; init; }
 
     /// <summary>Sleep used between the entry moves (tests replace it).</summary>
@@ -75,6 +78,7 @@ public sealed class DonglePhoneLink : IPhoneLink
         _processor.Tracker.Gain = _options.CursorGain;
         _processor.Tracker.ExitThreshold = _options.ExitThreshold;
         var size = _options.ScreenSize is { Width: > 0, Height: > 0 } s ? s : DongleLinkOptions.DefaultScreenSize;
+        _screenLearned = _options.ScreenSize is { Width: > 0, Height: > 0 };
         _processor.Tracker.SetScreen(size.Width, size.Height);
     }
 
@@ -89,6 +93,181 @@ public sealed class DonglePhoneLink : IPhoneLink
     public DongleStatus? LastStatus { get; private set; }
 
     public (int Width, int Height) ScreenSize => (_processor.Tracker.Width, _processor.Tracker.Height);
+
+    // ---- screen size: learned over USB (or remembered from it) beats the chosen model, which beats the default ----
+
+    private volatile bool _screenLearned;
+    private (int Width, int Height)? _chosenScreen;
+
+    /// <summary>The phone model's portrait screen size picked by the user; used while no size was learned over USB.</summary>
+    public (int Width, int Height)? ChosenScreenSize
+    {
+        get => _chosenScreen;
+        set
+        {
+            _chosenScreen = value is { Width: > 0, Height: > 0 } ? value : null;
+            if (_screenLearned) return;
+            var size = _chosenScreen ?? DongleLinkOptions.DefaultScreenSize;
+            _queue.Writer.TryWrite(new Cmd(CmdKind.Resize) { A = size.Width, B = size.Height });
+        }
+    }
+
+    // ---- pairing (firmware 0.2.0+) ----
+
+    private readonly object _pairingLock = new();
+    private PhonePairing _pairing = PhonePairing.Unsupported;
+    private Timer? _pairingSettle;
+    private TaskCompletionSource<bool>? _openWaiter, _forgetWaiter, _submitWaiter;
+
+    public PhonePairing Pairing { get { lock (_pairingLock) return _pairing; } }
+    public event Action<PhonePairing>? PairingChanged;
+
+    public async Task<bool> OpenPairingAsync(TimeSpan duration)
+    {
+        var session = _session;
+        if (session == null || Pairing.Stage == PhonePairingStage.Unsupported) return false;
+        var waiter = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_pairingLock) _openWaiter = waiter;
+        session.Post(DongleProtocol.Pairing((int)Math.Ceiling(Math.Clamp(duration.TotalSeconds, 1, 600))));
+        try { return await waiter.Task.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); }
+        catch (TimeoutException) { Log("pairing did not open"); return false; }
+    }
+
+    /// <summary>
+    /// Keyboard entry: hands the 6-digit passkey the phone shows (typed by the user on the PC) to the dongle.
+    /// True when the dongle accepted it for the pending pairing; the result arrives as Paired or Failed.
+    /// Not in IPhoneLink yet (the contract's WaitingForPasskey assumes the PC shows the passkey).
+    /// </summary>
+    public async Task<bool> SubmitPasskeyAsync(string passkey)
+    {
+        var session = _session;
+        if (session == null || Pairing.Stage != PhonePairingStage.WaitingForPasskey) return false;
+        if (passkey is not { Length: 6 } || !passkey.All(char.IsAsciiDigit)) return false;
+        var waiter = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_pairingLock) _submitWaiter = waiter;
+        session.Post(DongleProtocol.PasskeyAnswer(passkey));
+        try { return await waiter.Task.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); }
+        catch (TimeoutException) { Log("passkey not acknowledged"); return false; }
+    }
+
+    /// <summary>The dongle's reply to an "N" line (OK / ERR), handed to <see cref="SubmitPasskeyAsync"/>.</summary>
+    private void ApplyAnswerReply(bool ok)
+    {
+        TaskCompletionSource<bool>? w;
+        lock (_pairingLock) { w = _submitWaiter; _submitWaiter = null; }
+        w?.TrySetResult(ok);
+    }
+
+    public void ClosePairing()
+    {
+        if (Pairing.Stage is PhonePairingStage.Open or PhonePairingStage.WaitingForPasskey) _session?.Post(DongleProtocol.Pairing(0));
+    }
+
+    public async Task<bool> ForgetPairedPhonesAsync()
+    {
+        var session = _session;
+        if (session == null || Pairing.Stage == PhonePairingStage.Unsupported) return false;
+        var waiter = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_pairingLock) _forgetWaiter = waiter;
+        session.Post(DongleProtocol.ForgetBondsCommand);
+        session.Post(DongleProtocol.StatusCommand);
+        try { return await waiter.Task.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
+        catch (TimeoutException) { Log("forgetting paired phones not confirmed"); return false; }
+    }
+
+    private void UpdatePairing(Func<PhonePairing, PhonePairing> change)
+    {
+        PhonePairing before, after;
+        lock (_pairingLock)
+        {
+            before = _pairing;
+            after = change(before);
+            if (after == before) return;
+            _pairing = after;
+        }
+        Log($"pairing: {after.Stage}" + (after.Passkey != null ? " (passkey shown)" : ""));
+        try { PairingChanged?.Invoke(after); } catch (Exception ex) { Log("PairingChanged subscriber error: " + ex.Message); }
+    }
+
+    /// <summary>STATUS: the dongle's view (open or closed, phones stored). Paired/Failed/WaitingForPasskey are kept until they settle.</summary>
+    private void ApplyPairingStatus(DongleStatus s)
+    {
+        if (s.PairingOpen is not { } open)
+        {
+            UpdatePairing(_ => PhonePairing.Unsupported);  // firmware without pairing control
+            return;
+        }
+        UpdatePairing(p =>
+        {
+            var stage = p.Stage switch
+            {
+                PhonePairingStage.Paired or PhonePairingStage.Failed => p.Stage,
+                PhonePairingStage.WaitingForPasskey when open => p.Stage,
+                _ => open ? PhonePairingStage.Open : PhonePairingStage.Closed,
+            };
+            DateTimeOffset? expires = stage is PhonePairingStage.Open or PhonePairingStage.WaitingForPasskey
+                ? p.ExpiresAt ?? DateTimeOffset.UtcNow.AddSeconds(s.PairingSecondsLeft)
+                : null;
+            return new PhonePairing(stage, s.Name ?? p.DeviceName, stage == PhonePairingStage.WaitingForPasskey ? p.Passkey : null, expires, s.Bonds);
+        });
+        TaskCompletionSource<bool>? forget;
+        lock (_pairingLock) { forget = s.Bonds == 0 ? _forgetWaiter : null; if (forget != null) _forgetWaiter = null; }
+        forget?.TrySetResult(true);
+    }
+
+    private void ApplyPairingEvent(DonglePairingEvent e)
+    {
+        switch (e.Kind)
+        {
+            case "open":
+                UpdatePairing(p => p with
+                {
+                    Stage = PhonePairingStage.Open, Passkey = null,
+                    ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(e.Seconds ?? 60),
+                });
+                TaskCompletionSource<bool>? w;
+                lock (_pairingLock) { w = _openWaiter; _openWaiter = null; }
+                w?.TrySetResult(true);
+                break;
+            case "enter":
+                // Keyboard entry (firmware default): the phone shows the passkey; the user types it on the PC.
+                UpdatePairing(p => p with { Stage = PhonePairingStage.WaitingForPasskey, Passkey = null });
+                break;
+            case "passkey" when e.Passkey != null:
+                UpdatePairing(p => p with { Stage = PhonePairingStage.WaitingForPasskey, Passkey = e.Passkey });
+                break;
+            case "paired":
+                UpdatePairing(p => p with { Stage = PhonePairingStage.Paired, Passkey = null, ExpiresAt = null });
+                SettleLater();
+                break;
+            case "failed":
+                Log("pairing failed: " + (e.Reason ?? "?"));
+                UpdatePairing(p => p with { Stage = PhonePairingStage.Failed, Passkey = null, ExpiresAt = null });
+                SettleLater();
+                break;
+            case "closed":
+                UpdatePairing(p => p.Stage is PhonePairingStage.Paired or PhonePairingStage.Failed
+                    ? p
+                    : p with { Stage = PhonePairingStage.Closed, Passkey = null, ExpiresAt = null });
+                break;
+            case "rejected":
+                Log("a phone tried to pair while pairing was closed");
+                break;
+        }
+    }
+
+    /// <summary>Paired/Failed return to Closed after a moment (the dongle has already closed pairing).</summary>
+    private void SettleLater()
+    {
+        lock (_pairingLock)
+        {
+            _pairingSettle?.Dispose();
+            _pairingSettle = new Timer(_ => UpdatePairing(p =>
+                p.Stage is PhonePairingStage.Paired or PhonePairingStage.Failed ? p with { Stage = PhonePairingStage.Closed } : p),
+                null, _options.PairingResultHold, Timeout.InfiniteTimeSpan);
+        }
+        _session?.Post(DongleProtocol.StatusCommand);  // refresh the stored phone count
+    }
     public double CursorGain => _processor.Tracker.Gain;
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -103,7 +282,9 @@ public sealed class DonglePhoneLink : IPhoneLink
     /// <summary>Sets the phone pointer screen size (learned over USB/adb). Any thread.</summary>
     public void SetScreen(int width, int height)
     {
-        if (width > 0 && height > 0) _queue.Writer.TryWrite(new Cmd(CmdKind.Resize) { A = width, B = height });
+        if (width <= 0 || height <= 0) return;
+        _screenLearned = true;
+        _queue.Writer.TryWrite(new Cmd(CmdKind.Resize) { A = width, B = height });
     }
 
     /// <summary>Sets the cursor gain (measured over USB/adb). Any thread.</summary>
@@ -278,6 +459,7 @@ public sealed class DonglePhoneLink : IPhoneLink
         }
         _session = null;
         Port = null;
+        UpdatePairing(_ => PhonePairing.Unsupported);
         if (reason != null) Log($"{session.PortName} lost: {reason}");
         _queue.Writer.TryWrite(new Cmd(CmdKind.Reset));
         session.Abandon();
@@ -339,6 +521,8 @@ public sealed class DonglePhoneLink : IPhoneLink
                         else if (_link._session == this) _link.ApplyStatus(st);
                     }
                     else if (_link._session != this) { /* not supervised yet or already given up */ }
+                    else if (DongleProtocol.ParsePairingEvent(line) is { } pe) _link.ApplyPairingEvent(pe);
+                    else if (line == "OK" || line.StartsWith("ERR nothing to answer", StringComparison.Ordinal)) _link.ApplyAnswerReply(line == "OK");
                     else if (DongleProtocol.ParseBleEvent(line) is { } ble) _link.ApplyBle(ble);
                     else if (line.StartsWith("EVENT ", StringComparison.Ordinal) || line.StartsWith("ERR", StringComparison.Ordinal)) _link.Log("dongle: " + line);
                 }
@@ -382,6 +566,7 @@ public sealed class DonglePhoneLink : IPhoneLink
     private void ApplyStatus(DongleStatus s)
     {
         LastStatus = s;
+        ApplyPairingStatus(s);
         ApplyBle(s.Ble);
     }
 

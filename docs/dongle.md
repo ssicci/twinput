@@ -11,10 +11,10 @@ Source: `firmware/` (ESP-IDF project, target `esp32s3`).
 | Item | Value |
 |---|---|
 | ESP-IDF | v5.5.6 (Bluedroid host, `esp_hid` component) |
-| BLE name | `Twinput` |
+| BLE name | `Twinput-XXXX`: unique per dongle, the last two bytes of its Bluetooth address in hex (firmware 0.2.0+; `Twinput` before) |
 | Appearance | `0x03C1` (HID keyboard). BLE has no combined keyboard/mouse value; the mouse is announced by the report map |
 | Services | HID (0x1812), Battery (0x180F, always 100 %), Device Information (0x180A) |
-| Pairing | LE Secure Connections, bonding, Just Works (no PIN). The phone shows a "pair?" prompt once |
+| Pairing | Closed by default: new phones are refused and the dongle is not listed as discoverable; bonded phones keep reconnecting. `P <seconds>` opens pairing; a new phone then pairs with LE Secure Connections and keyboard passkey entry, like a Bluetooth keyboard: the dongle declares KeyboardOnly, the phone shows a 6-digit passkey and the user types it on the PC, which sends `N <digits>`. Just Works is refused (firmware 0.2.1+; 0.2.0 used display-only, which failed on Android; before 0.2.0, Just Works with no window) |
 | Connection interval | The dongle asks for 7.5–10 ms on connect and again after encryption (Galaxy Z Fold7 grants 7.5 ms) |
 | Bonds | Stored in the dongle's NVS; survive power cycles and firmware updates that do not erase NVS |
 | USB | The ESP32-S3's built-in USB Serial/JTAG controller (VID `303A`, PID `1001`), a CDC-ACM serial port. No driver is needed on Windows 10/11 |
@@ -64,7 +64,11 @@ The host should ignore any line it does not recognise: the ESP32-S3 boot ROM pri
 | `K <mod> [k1 … k6]` | Full keyboard state, the same meaning as `IPhoneLink.SendKeyboard`. All values are **hex** bytes (`0`–`FF`). `mod`: bit 0–7 = LCtrl, LShift, LAlt, LGui, RCtrl, RShift, RAlt, RGui. `k1…k6`: HID usages held now (page 0x07); missing keys count as 0, more than 6 is an error | none |
 | `R` | Release everything: sends an empty keyboard report and a mouse report with no buttons (use on leaving phone mode) | none |
 | `S` | Status query | one `STATUS` line |
-| `B` | Forget all bonds (the phone must pair again) and restart advertising | `OK` |
+| `P <seconds>` | Open pairing for 1–600 seconds; `P 0` closes it. Opening again restarts the time. Pairing closes by itself after one pairing (success or failure) or when the time is up | `OK`, then `EVENT pairing=open seconds=<n>` (or `EVENT pairing=closed`) |
+| `N <6 digits>` | Keyboard entry: the passkey the phone shows, typed by the user on the PC. Only after `EVENT pairing=enter` | `OK`, or `ERR nothing to answer` |
+| `N yes` / `N no` | Numeric comparison answer (only with `I 1`, after `EVENT pairing=compare`) | `OK`, or `ERR nothing to answer` |
+| `I <0-4>` | Diagnostic: IO capability for new pairings (0 DisplayOnly, 1 DisplayYesNo, 2 KeyboardOnly = default, 3 NoInputNoOutput, 4 KeyboardDisplay). Not stored; back to 2 at boot | `OK`, `EVENT iocap=<n>` |
+| `B` | Forget all bonds (the phone must pair again; it must also be removed in the phone's Bluetooth settings) | `OK` |
 
 `M`, `K` and `R` are fire-and-forget so the input hook never waits; only a malformed command produces a reply (`ERR …`).
 
@@ -72,8 +76,14 @@ The host should ignore any line it does not recognise: the ESP32-S3 boot ROM pri
 
 | Line | Meaning |
 |---|---|
-| `STATUS proto=1 fw=<version> ble=<state> bonds=<n> queue=<n> uptime=<s> reset=<n> disc=<n> auth=<n> interval=<ms> sent=<n>` | Reply to `S`. `ble` is `off`, `advertising` or `connected`. `bonds`: number of bonded phones. `queue`: reports waiting to be sent over BLE. Diagnostics: `uptime` in seconds since boot, `reset` = ESP-IDF `esp_reset_reason()`, `disc` = last BLE disconnect reason (HCI code, −1 = none), `auth` = last pairing/encryption result (0 = success, else SMP failure reason, −1 = none), `interval` = current BLE connection interval in ms (0.00 when not connected), `sent` = reports handed to BLE since boot. More `key=value` fields may be added; hosts must ignore unknown ones |
+| `STATUS proto=1 fw=<version> ble=<state> bonds=<n> queue=<n> name=<name> pairing=<open\|closed> left=<s> uptime=<s> reset=<n> disc=<n> auth=<n> interval=<ms> sent=<n>` | Reply to `S`. `ble` is `off`, `advertising` or `connected`. `bonds`: number of bonded phones (0 while the Bluetooth stack is still starting). `name`, `pairing`, `left` (seconds until pairing closes): firmware 0.2.0+; a host treats a STATUS without `pairing=` as firmware without pairing control. `queue`: reports waiting to be sent over BLE. Diagnostics: `uptime` in seconds since boot, `reset` = ESP-IDF `esp_reset_reason()`, `disc` = last BLE disconnect reason (HCI code, −1 = none), `auth` = last pairing/encryption result (0 = success, else SMP failure reason, −1 = none), `interval` = current BLE connection interval in ms (0.00 when not connected), `sent` = reports handed to BLE since boot. More `key=value` fields may be added; hosts must ignore unknown ones |
 | `EVENT ble=<state>` | Sent unsolicited whenever the BLE state changes |
+| `EVENT pairing=open seconds=<n>` / `EVENT pairing=closed` | Pairing window opened / closed (by `P`, by time, or after one pairing) |
+| `EVENT pairing=enter` | A new phone started pairing and shows a passkey: ask the user to type it on the PC and send `N <digits>` |
+| `EVENT pairing=passkey passkey=<6 digits>` | Display-only variant (`I 0`): show this passkey on the PC; the user types it on the phone. Leading zeros are significant |
+| `EVENT pairing=compare passkey=<6 digits>` | Numeric comparison (`I 1`): the phone shows the same number; answer `N yes` or `N no` |
+| `EVENT pairing=paired` / `EVENT pairing=failed reason=0x<hex>` | Result of that pairing (a wrong passkey fails). `pairing=closed` follows |
+| `EVENT pairing=rejected` | A phone tried to pair while pairing was closed |
 | `EVENT disconnect reason=0x<hex>`, `EVENT auth=ok`, `EVENT auth=fail reason=0x<hex>` | Diagnostic events |
 | `OK` | Command done |
 | `ERR <reason>` | The last command was rejected and ignored |
@@ -102,6 +112,15 @@ The dongle keeps one queue of reports in arrival order:
 - A mouse input whose buttons match the last queued, not yet sent mouse report is merged into it (movement and wheel are added, clamped to the report range). A change of buttons always becomes a new report, so short clicks are never lost.
 - Keyboard reports are never merged.
 - When the BLE link is down, the queue is emptied and new input is dropped; nothing is replayed on reconnect.
+
+### Pairing security
+
+- Every new pairing passes through the passkey step (Just Works is refused); while pairing is closed that step refuses and disconnects. This also covers a phone that still holds keys the dongle forgot: it reconnected and Bluedroid started a pairing without the SEC_REQ check.
+- While pairing is closed, a phone's Pairing Request is refused, the dongle asks only bonded phones for encryption (Bluedroid lets a pairing that the dongle itself asked for skip the request check), and a phone whose encryption fails is disconnected.
+- Upgrading from firmware before 0.2.0 keeps the stored bonds (NVS is not erased): phones paired with Just Works keep reconnecting, because the HID service needs encryption but not MITM. Pair them again (forget on both sides, then `P`) to get a passkey-protected bond.
+- The dongle reports `ble=connected` only once the link is encrypted (a bonded phone, or a pairing that just finished), so a phone that is merely connected never counts as ready.
+- Measured on a Galaxy Z Fold7 (Android 16): keyboard entry pairs; a wrong passkey fails (`reason=0x51`, confirm value); with pairing closed the dongle is not listed and reconnect attempts with forgotten keys are refused; after a dongle reset the bonded phone reconnects in 2-3 s. The display-only variant failed within the same second the passkey was made, with SC and legacy pairing alike.
+- Only one phone is connected at a time, and the dongle does not advertise while connected. To pair another phone, the connected one must disconnect first (Bluetooth off on that phone).
 
 ### Keyboard layout
 

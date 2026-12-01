@@ -58,8 +58,35 @@ public static class DongleProtocol
             proto,
             f.GetValueOrDefault("fw") ?? "",
             ParseBle(f.GetValueOrDefault("ble")),
-            int.TryParse(f.GetValueOrDefault("bonds"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int b) ? b : 0);
+            int.TryParse(f.GetValueOrDefault("bonds"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int b) ? Math.Max(b, 0) : 0,
+            f.GetValueOrDefault("name"),
+            f.GetValueOrDefault("pairing") switch { "open" => true, "closed" => false, _ => null },
+            int.TryParse(f.GetValueOrDefault("left"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int left) ? left : 0);
     }
+
+    /// <summary>
+    /// Parses <c>EVENT pairing=&lt;kind&gt; …</c> (firmware 0.2.0+): open (seconds=), closed, passkey (passkey=), paired,
+    /// failed (reason=), rejected. Null for any other line.
+    /// </summary>
+    public static DonglePairingEvent? ParsePairingEvent(string line)
+    {
+        if (!line.StartsWith("EVENT ", StringComparison.Ordinal)) return null;
+        var f = ParseFields(line.AsSpan(6));
+        if (!f.TryGetValue("pairing", out var kind)) return null;
+        return new DonglePairingEvent(
+            kind,
+            int.TryParse(f.GetValueOrDefault("seconds"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int s) ? s : null,
+            f.GetValueOrDefault("passkey"),
+            f.GetValueOrDefault("reason"));
+    }
+
+    /// <summary><c>P &lt;seconds&gt;</c>: open pairing for 1–600 s, or close it with 0.</summary>
+    public static string Pairing(int seconds) => string.Create(CultureInfo.InvariantCulture, $"P {Math.Clamp(seconds, 0, 600)}");
+
+    public const string ForgetBondsCommand = "B";
+
+    /// <summary><c>N &lt;6 digits&gt;</c>: the passkey the phone shows, for keyboard-entry pairing (firmware 0.2.1+).</summary>
+    public static string PasskeyAnswer(string passkey) => "N " + passkey;
 
     /// <summary>Parses <c>EVENT ble=&lt;state&gt;</c>. Null for any other line (other events are diagnostics only).</summary>
     public static DongleBle? ParseBleEvent(string line)
@@ -90,5 +117,11 @@ public static class DongleProtocol
 
 public enum DongleBle { Off, Advertising, Connected }
 
-/// <summary>A parsed STATUS reply.</summary>
-public sealed record DongleStatus(int Proto, string Firmware, DongleBle Ble, int Bonds);
+/// <summary>
+/// A parsed STATUS reply. <paramref name="PairingOpen"/> is null for firmware without pairing control (before 0.2.0).
+/// </summary>
+public sealed record DongleStatus(int Proto, string Firmware, DongleBle Ble, int Bonds,
+    string? Name = null, bool? PairingOpen = null, int PairingSecondsLeft = 0);
+
+/// <summary>A parsed <c>EVENT pairing=…</c> line.</summary>
+public sealed record DonglePairingEvent(string Kind, int? Seconds, string? Passkey, string? Reason);

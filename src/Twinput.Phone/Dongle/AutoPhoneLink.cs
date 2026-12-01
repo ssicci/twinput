@@ -137,6 +137,22 @@ public sealed class AutoPhoneLink : IPhoneLink
         DiagnosisChanged?.Invoke(d);
     }
 
+    // Pairing and the chosen model belong to the dongle, whichever link carries input.
+    public PhonePairing Pairing => _dongle.Pairing;
+    public event Action<PhonePairing>? PairingChanged
+    {
+        add => _dongle.PairingChanged += value;
+        remove => _dongle.PairingChanged -= value;
+    }
+    public Task<bool> OpenPairingAsync(TimeSpan duration) => _dongle.OpenPairingAsync(duration);
+    public void ClosePairing() => _dongle.ClosePairing();
+    public Task<bool> ForgetPairedPhonesAsync() => _dongle.ForgetPairedPhonesAsync();
+    public (int Width, int Height)? ChosenScreenSize
+    {
+        get => _dongle.ChosenScreenSize;
+        set => _dongle.ChosenScreenSize = value;
+    }
+
     public Task<bool> TryFixAsync(PhoneLinkFix fix) => _usbEnabled ? _adb.TryFixAsync(fix) : Task.FromResult(false);
     public CompanionState Companion => _usbEnabled ? _adb.Companion : CompanionState.Unknown;
 

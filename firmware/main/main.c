@@ -1,6 +1,7 @@
 // Twinput dongle: BLE HID (HID over GATT) keyboard + mouse driven over USB serial.
 // Protocol: docs/dongle.md
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -12,6 +13,8 @@
 #include "esp_hidd.h"
 #include "esp_hidd_gatts.h"
 #include "esp_log.h"
+#include "esp_mac.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -21,7 +24,6 @@
 
 static const char *TAG = "twinput";
 
-#define DEVICE_NAME "Twinput"
 #define REPORT_ID_KEYBOARD 1
 #define REPORT_ID_MOUSE 2
 
@@ -105,7 +107,7 @@ static esp_hid_device_config_t s_hid_config = {
     .vendor_id = 0x0000,  // no USB-IF ids claimed; only shown in the Device Information service
     .product_id = 0x0000,
     .version = 0x0100,
-    .device_name = DEVICE_NAME,
+    .device_name = "Twinput",  // replaced by the unique name in ble_init
     .manufacturer_name = "Twinput",
     .serial_number = "0",
     .report_maps = s_report_maps,
@@ -143,6 +145,161 @@ static esp_ble_adv_params_t s_adv_params = {
     .adv_filter_policy = ADV_FILTER_ALLOW_SCAN_ANY_CON_ANY,
 };
 
+// ---- unique name, advertising and pairing window ----
+
+static char s_name[16] = "Twinput";
+
+// HID service UUID 0x1812 in 128-bit form; Bluedroid advertises it as a 16-bit UUID.
+static uint8_t s_hid_uuid128[16] = {
+    0xfb, 0x34, 0x9b, 0x5f, 0x80, 0x00, 0x00, 0x80, 0x00, 0x10, 0x00, 0x00, 0x12, 0x18, 0x00, 0x00,
+};
+
+static volatile bool s_link_up;    // GATT connection up
+static volatile bool s_encrypted;  // that connection is encrypted (bonded phone or a just-finished pairing)
+
+static volatile bool s_pairing_open;
+static volatile uint8_t s_io_cap = ESP_IO_CAP_IN;  // keyboard entry, see ble_init
+static esp_bd_addr_t s_answer_bda;          // the phone waiting for a passkey or a comparison answer
+static volatile bool s_awaiting_passkey, s_awaiting_compare;
+static volatile bool s_pairing_attempt;   // a pairing (not a bonded reconnect) is under way in the open window
+static volatile int64_t s_pairing_deadline_us;
+static esp_timer_handle_t s_pairing_timer;
+
+const char *ble_device_name(void)
+{
+    return s_name;
+}
+
+// Closed: no "discoverable" flag, so phones do not list the dongle as a new device; bonded phones still reconnect.
+// Open: general discoverable, listed by the phone's Bluetooth settings under its unique name.
+static void config_adv(bool discoverable)
+{
+    esp_ble_adv_data_t adv = {
+        .set_scan_rsp = false,
+        .include_name = true,
+        .include_txpower = false,
+        .min_interval = 0x0006,
+        .max_interval = 0x000C,
+        .appearance = ESP_HID_APPEARANCE_KEYBOARD,
+        .service_uuid_len = sizeof(s_hid_uuid128),
+        .p_service_uuid = s_hid_uuid128,
+        .flag = (discoverable ? ESP_BLE_ADV_FLAG_GEN_DISC : 0) | ESP_BLE_ADV_FLAG_BREDR_NOT_SPT,
+    };
+    esp_err_t err = esp_ble_gap_config_adv_data(&adv);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "config_adv_data failed: %d", err);
+    }
+}
+
+bool ble_pairing_is_open(void)
+{
+    return s_pairing_open;
+}
+
+int ble_pairing_seconds_left(void)
+{
+    if (!s_pairing_open) {
+        return 0;
+    }
+    int64_t left = (s_pairing_deadline_us - esp_timer_get_time()) / 1000000;
+    return left < 0 ? 0 : (int)left;
+}
+
+void ble_pairing_close(void)
+{
+    if (!s_pairing_open) {
+        return;
+    }
+    s_pairing_open = false;
+    s_pairing_attempt = false;
+    s_awaiting_passkey = false;
+    s_awaiting_compare = false;
+    esp_timer_stop(s_pairing_timer);
+    config_adv(false);
+    link_event("pairing=closed");
+}
+
+uint8_t ble_io_cap(void)
+{
+    return s_io_cap;
+}
+
+void ble_set_io_cap(uint8_t io_cap)
+{
+    if (io_cap > ESP_IO_CAP_KBDISP) {
+        return;
+    }
+    s_io_cap = io_cap;
+    esp_ble_io_cap_t v = io_cap;
+    esp_ble_gap_set_security_param(ESP_BLE_SM_IOCAP_MODE, &v, 1);
+    link_event("iocap=%u", io_cap);
+}
+
+bool ble_pairing_enter_passkey(uint32_t passkey)
+{
+    if (!s_awaiting_passkey) {
+        return false;
+    }
+    s_awaiting_passkey = false;
+    return esp_ble_passkey_reply(s_answer_bda, true, passkey) == ESP_OK;
+}
+
+bool ble_pairing_confirm(bool same)
+{
+    if (!s_awaiting_compare) {
+        return false;
+    }
+    s_awaiting_compare = false;
+    return esp_ble_confirm_reply(s_answer_bda, same) == ESP_OK;
+}
+
+static void pairing_timer_cb(void *arg)
+{
+    ble_pairing_close();
+}
+
+void ble_pairing_open(int seconds)
+{
+    esp_timer_stop(s_pairing_timer);
+    s_pairing_deadline_us = esp_timer_get_time() + (int64_t)seconds * 1000000;
+    s_pairing_attempt = false;
+    s_pairing_open = true;
+    esp_timer_start_once(s_pairing_timer, (uint64_t)seconds * 1000000);
+    config_adv(true);
+    link_event("pairing=open seconds=%d", seconds);
+}
+
+static bool is_bonded(const uint8_t *bda)
+{
+    int n = esp_ble_get_bond_device_num();
+    if (n <= 0) {
+        return false;
+    }
+    esp_ble_bond_dev_t *list = calloc(n, sizeof(esp_ble_bond_dev_t));
+    if (!list) {
+        return false;
+    }
+    bool found = false;
+    if (esp_ble_get_bond_device_list(&n, list) == ESP_OK) {
+        for (int i = 0; i < n && !found; i++) {
+            found = memcmp(list[i].bd_addr, bda, sizeof(esp_bd_addr_t)) == 0;
+        }
+    }
+    free(list);
+    return found;
+}
+
+static void set_state(tw_ble_state_t s);
+
+// "connected" means the phone can receive input: an encrypted link (HID reports need encryption). A phone that is
+// merely connected (unknown, or rejected pairing) is not reported as connected.
+static void update_connected(void)
+{
+    if (s_link_up && s_encrypted) {
+        set_state(TW_BLE_CONNECTED);
+    }
+}
+
 static void set_state(tw_ble_state_t s)
 {
     if (s_state == s) {
@@ -177,7 +334,8 @@ const char *ble_state_name(tw_ble_state_t s)
 
 int ble_bond_count(void)
 {
-    return esp_ble_get_bond_device_num();
+    int n = esp_ble_get_bond_device_num();
+    return n < 0 ? 0 : n;  // -1 while the stack is still starting (seen right after boot)
 }
 
 void ble_forget_bonds(void)
@@ -266,20 +424,77 @@ static void gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param)
         }
         break;
     case ESP_GAP_BLE_SEC_REQ_EVT:
-        esp_ble_gap_security_rsp(param->ble_security.ble_req.bd_addr, true);
+        // The phone sent a Pairing Request: a new pairing. Only while the window is open.
+        if (s_pairing_open) {
+            s_pairing_attempt = true;
+            esp_ble_gap_security_rsp(param->ble_security.ble_req.bd_addr, true);
+        } else {
+            esp_ble_gap_security_rsp(param->ble_security.ble_req.bd_addr, false);
+            link_event("pairing=rejected");
+        }
+        break;
+    case ESP_GAP_BLE_PASSKEY_NOTIF_EVT:
+        // Every new pairing reaches this point (only passkey entry is accepted), whichever side started it, so this is
+        // where a pairing outside the window is stopped. Seen in a real test: a phone still holding keys the dongle had
+        // forgotten reconnected and a pairing began without SEC_REQ.
+        if (!s_pairing_open) {
+            link_event("pairing=rejected");
+            esp_ble_gap_disconnect(param->ble_security.key_notif.bd_addr);
+            break;
+        }
+        // Display-only: the dongle makes a random 6-digit passkey; the PC shows it and the user types it on the phone.
+        s_pairing_attempt = true;
+        link_event("pairing=passkey passkey=%06lu", (unsigned long)param->ble_security.key_notif.passkey);
         break;
     case ESP_GAP_BLE_NC_REQ_EVT:
-        esp_ble_confirm_reply(param->ble_security.key_notif.bd_addr, true);
+        // Numeric comparison (DisplayYesNo): both sides show the same number; the PC user answers with "N yes|no".
+        if (!s_pairing_open) {
+            esp_ble_confirm_reply(param->ble_security.key_notif.bd_addr, false);
+            link_event("pairing=rejected");
+            esp_ble_gap_disconnect(param->ble_security.key_notif.bd_addr);
+            break;
+        }
+        s_pairing_attempt = true;
+        memcpy(s_answer_bda, param->ble_security.key_notif.bd_addr, sizeof(esp_bd_addr_t));
+        s_awaiting_compare = true;
+        link_event("pairing=compare passkey=%06lu", (unsigned long)param->ble_security.key_notif.passkey);
+        break;
+    case ESP_GAP_BLE_PASSKEY_REQ_EVT:
+        // Keyboard entry (KeyboardOnly): the phone shows a passkey; the PC user types it and sends "N <digits>".
+        if (!s_pairing_open) {
+            esp_ble_passkey_reply(param->ble_security.ble_req.bd_addr, false, 0);
+            link_event("pairing=rejected");
+            esp_ble_gap_disconnect(param->ble_security.ble_req.bd_addr);
+            break;
+        }
+        s_pairing_attempt = true;
+        memcpy(s_answer_bda, param->ble_security.ble_req.bd_addr, sizeof(esp_bd_addr_t));
+        s_awaiting_passkey = true;
+        link_event("pairing=enter");
         break;
     case ESP_GAP_BLE_AUTH_CMPL_EVT:
         if (param->ble_security.auth_cmpl.success) {
             g_last_auth_status = 0;
             link_event("auth=ok");
+            s_encrypted = true;
+            update_connected();
+            if (s_pairing_open && s_pairing_attempt) {
+                link_event("pairing=paired");
+                ble_pairing_close();
+            }
             // Some phones ignore a parameter request sent before the link is encrypted; ask again now.
             request_fast_interval(param->ble_security.auth_cmpl.bd_addr);
         } else {
             g_last_auth_status = param->ble_security.auth_cmpl.fail_reason;
             link_event("auth=fail reason=0x%x", param->ble_security.auth_cmpl.fail_reason);
+            if (s_pairing_open && s_pairing_attempt) {
+                link_event("pairing=failed reason=0x%x", param->ble_security.auth_cmpl.fail_reason);
+                ble_pairing_close();
+            }
+            if (!s_pairing_open) {
+                // An unknown phone cannot pair while the window is closed: do not keep its link.
+                esp_ble_gap_disconnect(param->ble_security.auth_cmpl.bd_addr);
+            }
         }
         break;
     case ESP_GAP_BLE_UPDATE_CONN_PARAMS_EVT:
@@ -315,7 +530,13 @@ static void gatts_cb(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_ble
         s_conn_id = param->connect.conn_id;
         mouse_slots_reset();
         g_conn_interval = param->connect.conn_params.interval;
-        esp_ble_set_encryption(param->connect.remote_bda, ESP_BLE_SEC_ENCRYPT_NO_MITM);
+        // Asking for encryption makes an unbonded phone pair without the SEC_REQ check (Bluedroid treats a pairing we
+        // asked for as accepted), so only bonded phones are asked.
+        // A new phone starts pairing itself (it needs encryption for the HID service); asking for it here would send a
+        // Security Request without MITM, and Android then failed the passkey pairing at once (confirm value error).
+        if (is_bonded(param->connect.remote_bda)) {
+            esp_ble_set_encryption(param->connect.remote_bda, ESP_BLE_SEC_ENCRYPT_NO_MITM);
+        }
         request_fast_interval(param->connect.remote_bda);
     }
 }
@@ -328,11 +549,14 @@ static void hidd_cb(void *handler_args, esp_event_base_t base, int32_t id, void 
         adv_start();
         break;
     case ESP_HIDD_CONNECT_EVENT:
-        set_state(TW_BLE_CONNECTED);
+        s_link_up = true;
+        update_connected();
         break;
     case ESP_HIDD_DISCONNECT_EVENT:
         ESP_LOGI(TAG, "disconnect: %s",
                  esp_hid_disconnect_reason_str(esp_hidd_dev_transport_get(param->disconnect.dev), param->disconnect.reason));
+        s_link_up = false;
+        s_encrypted = false;
         g_last_disconnect_reason = param->disconnect.reason;
         g_conn_interval = 0;
         mouse_slots_reset();
@@ -358,36 +582,34 @@ static void ble_init(void)
     ESP_ERROR_CHECK(esp_bluedroid_enable());
     ESP_ERROR_CHECK(esp_ble_gap_register_callback(gap_cb));
 
-    // LE Secure Connections + bonding, no input/output on the dongle (Just Works).
-    esp_ble_auth_req_t auth_req = ESP_LE_AUTH_REQ_SC_BOND;
-    esp_ble_io_cap_t iocap = ESP_IO_CAP_NONE;
+    // LE Secure Connections + bonding + MITM, keyboard entry: the dongle declares KeyboardOnly like a Bluetooth
+    // keyboard, the phone shows a 6-digit passkey and the user types it on the PC ("N <digits>"). The display-only
+    // variant (the PC shows the dongle's passkey, "I 0") failed on a Galaxy Z Fold7 with Android 16 within the same
+    // second the passkey was made (confirm value error, the phone's dialog closed at once), with SC and legacy alike.
+    // Weaker methods (Just Works) are refused. Phones bonded by older firmware keep reconnecting: the HID service
+    // needs encryption, not MITM.
+    esp_ble_auth_req_t auth_req = ESP_LE_AUTH_REQ_SC_MITM_BOND;
+    esp_ble_io_cap_t iocap = s_io_cap;
+    uint8_t only_specified = ESP_BLE_ONLY_ACCEPT_SPECIFIED_AUTH_ENABLE;
     uint8_t key_size = 16;
     uint8_t init_key = ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK;
     uint8_t rsp_key = ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK;
     esp_ble_gap_set_security_param(ESP_BLE_SM_AUTHEN_REQ_MODE, &auth_req, 1);
     esp_ble_gap_set_security_param(ESP_BLE_SM_IOCAP_MODE, &iocap, 1);
+    esp_ble_gap_set_security_param(ESP_BLE_SM_ONLY_ACCEPT_SPECIFIED_SEC_AUTH, &only_specified, 1);
     esp_ble_gap_set_security_param(ESP_BLE_SM_MAX_KEY_SIZE, &key_size, 1);
     esp_ble_gap_set_security_param(ESP_BLE_SM_SET_INIT_KEY, &init_key, 1);
     esp_ble_gap_set_security_param(ESP_BLE_SM_SET_RSP_KEY, &rsp_key, 1);
 
-    ESP_ERROR_CHECK(esp_ble_gap_set_device_name(DEVICE_NAME));
+    uint8_t mac[6] = {0};
+    esp_read_mac(mac, ESP_MAC_BT);
+    snprintf(s_name, sizeof(s_name), "Twinput-%02X%02X", mac[4], mac[5]);
+    s_hid_config.device_name = s_name;
+    ESP_ERROR_CHECK(esp_ble_gap_set_device_name(s_name));
 
-    // HID service UUID 0x1812 in 128-bit form; Bluedroid advertises it as a 16-bit UUID.
-    static uint8_t hid_uuid128[16] = {
-        0xfb, 0x34, 0x9b, 0x5f, 0x80, 0x00, 0x00, 0x80, 0x00, 0x10, 0x00, 0x00, 0x12, 0x18, 0x00, 0x00,
-    };
-    esp_ble_adv_data_t adv = {
-        .set_scan_rsp = false,
-        .include_name = true,
-        .include_txpower = false,
-        .min_interval = 0x0006,
-        .max_interval = 0x000C,
-        .appearance = ESP_HID_APPEARANCE_KEYBOARD,
-        .service_uuid_len = sizeof(hid_uuid128),
-        .p_service_uuid = hid_uuid128,
-        .flag = ESP_BLE_ADV_FLAG_GEN_DISC | ESP_BLE_ADV_FLAG_BREDR_NOT_SPT,
-    };
-    ESP_ERROR_CHECK(esp_ble_gap_config_adv_data(&adv));
+    const esp_timer_create_args_t timer_args = {.callback = pairing_timer_cb, .name = "pairing"};
+    ESP_ERROR_CHECK(esp_timer_create(&timer_args, &s_pairing_timer));
+    config_adv(false);  // pairing starts closed
 
     s_mouse_slots = xSemaphoreCreateCounting(MOUSE_IN_FLIGHT, MOUSE_IN_FLIGHT);
     ESP_ERROR_CHECK(esp_ble_gatts_register_callback(gatts_cb));

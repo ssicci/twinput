@@ -264,10 +264,42 @@ static void handle_line(char *line)
         cmd_release();
     } else if (strcmp(tok[0], "S") == 0 && n == 1) {
         int iv = g_conn_interval * 125;  // 1.25 ms units → 0.01 ms
-        out_line("STATUS proto=%d fw=%s ble=%s bonds=%d queue=%d uptime=%lld reset=%d disc=%d auth=%d interval=%d.%02d sent=%lu",
+        out_line("STATUS proto=%d fw=%s ble=%s bonds=%d queue=%d name=%s pairing=%s left=%d iocap=%u uptime=%lld reset=%d disc=%d auth=%d interval=%d.%02d sent=%lu",
                  TW_PROTO_VERSION, TW_FW_VERSION, ble_state_name(ble_state()), ble_bond_count(), queue_count(),
+                 ble_device_name(), ble_pairing_is_open() ? "open" : "closed", ble_pairing_seconds_left(), ble_io_cap(),
                  esp_timer_get_time() / 1000000, (int)esp_reset_reason(), g_last_disconnect_reason,
                  g_last_auth_status, iv / 100, iv % 100, (unsigned long)s_sent);
+    } else if (strcmp(tok[0], "N") == 0 && n == 2) {
+        // Pairing answer: "N <6 digits>" (keyboard entry) or "N yes" / "N no" (numeric comparison).
+        long passkey;
+        bool ok;
+        if (strcmp(tok[1], "yes") == 0 || strcmp(tok[1], "no") == 0) {
+            ok = ble_pairing_confirm(strcmp(tok[1], "yes") == 0);
+        } else if (parse_long(tok[1], 10, 0, 999999, &passkey)) {
+            ok = ble_pairing_enter_passkey((uint32_t)passkey);
+        } else {
+            ok = false;
+        }
+        out_line(ok ? "OK" : "ERR nothing to answer");
+    } else if (strcmp(tok[0], "I") == 0 && n == 2) {
+        long cap;
+        if (!parse_long(tok[1], 10, 0, 4, &cap)) {
+            out_line("ERR bad I");
+        } else {
+            ble_set_io_cap((uint8_t)cap);
+            out_line("OK");
+        }
+    } else if (strcmp(tok[0], "P") == 0 && n == 2) {
+        long seconds;
+        if (!parse_long(tok[1], 10, 0, 600, &seconds)) {
+            out_line("ERR bad P");
+        } else if (seconds == 0) {
+            ble_pairing_close();
+            out_line("OK");
+        } else {
+            ble_pairing_open((int)seconds);
+            out_line("OK");
+        }
     } else if (strcmp(tok[0], "B") == 0 && n == 1) {
         queue_clear();
         ble_forget_bonds();
