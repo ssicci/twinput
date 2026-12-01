@@ -3,7 +3,9 @@
 Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `---` line and the Korean notes. `## [Unreleased]` collects the changes for the next release; `scripts/release.ps1 X.Y.Z` renames it to the new version and date. The app's update window (current language only) and the GitHub release notes show the entry as written (the app UI is available in Korean and English).
 버전마다 `## [X.Y.Z] - 날짜` 항목을 두고, 영문 설명 다음에 `---` 줄과 한글 설명을 씁니다. `## [Unreleased]`에는 다음 릴리스의 변경 내용을 모아 두고, `scripts/release.ps1 X.Y.Z`가 이를 새 버전과 날짜로 바꿉니다. 업데이트 창에는 현재 언어 부분만, GitHub 릴리스 노트에는 이 내용이 그대로 나옵니다.
 
-## [Unreleased]
+## [0.11.0] - 2026-12-02
+
+These features need dongle firmware 0.3.0 or later.
 
 ### Added
 - **Pair a new phone…** (tray menu): the dongle normally refuses new phones; this opens it for 60 seconds and shows a window that guides you. On the phone, choose **Twinput** in the Bluetooth settings; the phone then shows a 6-digit number, which you type into the box in the pairing window (digits only, leading zeros allowed) and confirm with the button or Enter. The window shows progress and an error if the number is not accepted, closes itself when paired, and offers **Try again** if it fails or time runs out. Closing the window closes pairing. While the window is open Twinput does not switch to the phone, so your keyboard types into the window. The dongle's LED shows blue while the window is open, purple while a phone is pairing and green when connected.
@@ -12,6 +14,8 @@ Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `-
 - The connection help now points to **Pair a new phone…** and says to choose **Twinput** on the phone and type the number it shows into the pairing window on the laptop.
 
 ---
+
+이 기능에는 동글 펌웨어 0.3.0 이상이 필요합니다.
 
 ### 추가
 - **새 폰 페어링…**(트레이 메뉴): 동글은 평소에 새 폰을 거부하는데, 이 메뉴가 60초 동안 문을 열고 안내 창을 띄웁니다. 폰의 블루투스 설정에서 **Twinput**을 선택하면 폰이 6자리 번호를 보여 주고, 그 번호를 페어링 창의 입력란에 입력(숫자만, 앞자리 0 허용)한 뒤 확인 버튼이나 Enter를 누르세요. 창은 진행 상황과, 번호가 받아들여지지 않았을 때의 오류를 보여 주고, 페어링되면 저절로 닫히며, 실패하거나 시간이 지나면 **다시 시도**를 줍니다. 창을 닫으면 페어링도 닫힙니다. 창이 열려 있는 동안 Twinput이 폰 모드로 넘어가지 않아 키보드 입력이 창에 들어갑니다. 동글의 LED는 창이 열려 있으면 파랑, 폰이 페어링 중이면 보라, 연결되면 초록입니다.
