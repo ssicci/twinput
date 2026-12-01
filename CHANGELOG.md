@@ -3,6 +3,16 @@
 Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `---` line and the Korean notes. `## [Unreleased]` collects the changes for the next release; `scripts/release.ps1 X.Y.Z` renames it to the new version and date. The app's update window (current language only) and the GitHub release notes show the entry as written (the app UI is available in Korean and English).
 버전마다 `## [X.Y.Z] - 날짜` 항목을 두고, 영문 설명 다음에 `---` 줄과 한글 설명을 씁니다. `## [Unreleased]`에는 다음 릴리스의 변경 내용을 모아 두고, `scripts/release.ps1 X.Y.Z`가 이를 새 버전과 날짜로 바꿉니다. 업데이트 창에는 현재 언어 부분만, GitHub 릴리스 노트에는 이 내용이 그대로 나옵니다.
 
+## [Unreleased]
+
+### Fixed
+- The log could silently disappear while another program (for example a log viewer such as tail) had `twinput.log` open: Twinput waited about 10 seconds to open it and, if the fallback file could not be opened either, dropped every line. Now it moves on after a moment to `twinput-<pid>.log` in the same folder (or in TEMP), says why on the first line of that file, never drops lines (they are kept in memory until a file can be opened), and goes back to `twinput.log` once it is free. The log is also opened so that read-only watchers can keep reading while Twinput writes.
+
+---
+
+### 수정
+- 다른 프로그램(예: tail 같은 로그 보기 프로그램)이 `twinput.log`를 열어 두고 있으면 로그가 조용히 사라질 수 있었습니다. Twinput이 약 10초 동안 열기를 기다리다가 대체 파일도 열지 못하면 모든 줄을 버렸습니다. 이제는 잠깐 시도한 뒤 같은 폴더(또는 TEMP)의 `twinput-<pid>.log`에 쓰고, 그 파일 첫 줄에 이유를 남기며, 줄을 버리지 않고(파일을 열 수 있을 때까지 메모리에 보관), `twinput.log`가 풀리면 다시 그쪽으로 돌아갑니다. 읽기 전용 감시 프로그램이 읽는 중에도 Twinput이 쓸 수 있게 파일을 엽니다.
+
 ## [0.11.0] - 2026-12-02
 
 These features need dongle firmware 0.3.0 or later.

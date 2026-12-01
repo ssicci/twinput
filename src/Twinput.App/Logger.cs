@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Text;
 using Twinput.App.Core;
 
 namespace Twinput.App;
@@ -12,18 +11,18 @@ internal static class AppPaths
 }
 
 /// <summary>
-/// 훅 스레드를 막지 않는 비동기 로그. 파일과 콘솔에 쓴다.
-/// 시작 순간 로그 파일을 열 수 없으면 잠시 다시 시도하고, 그래도 안 되면 TEMP 에 쓴다.
-/// 열기에 실패한 이유는 로그 맨 앞에 남긴다. 그동안 들어온 줄은 큐에 남아 있다가 함께 기록된다.
+/// 훅 스레드를 막지 않는 비동기 로그. 파일과 콘솔에 쓴다 (호출하는 쪽은 큐에 넣기만 한다).
+/// 파일 쓰기는 <see cref="LogFileWriter"/> 가 맡는다: 원래 파일(twinput.log)을 열 수 없으면(다른 프로세스가 읽기 전용 공유로 잡고 있는 경우 등)
+/// 같은 폴더의 twinput-&lt;pid&gt;.log, 그것도 안 되면 TEMP 의 같은 이름에 쓰고 그 사실을 대체 파일 첫 줄에 남기며,
+/// 잠금이 풀리면 원래 파일로 돌아간다. 어느 파일도 못 열어도 줄은 메모리에 모아 두었다가 기록한다 (조용히 사라지지 않는다).
 /// </summary>
 internal static class Logger
 {
     private static readonly BlockingCollection<string> Queue = new(8192);
     private static readonly string PrimaryPath = Path.Combine(AppPaths.DataDir, "twinput.log");
-    private static readonly string FallbackPath = Path.Combine(Path.GetTempPath(), "Twinput", "twinput.log");
     private static volatile string _filePath = PrimaryPath;
 
-    /// <summary>지금 실제로 쓰고 있는 로그 파일.</summary>
+    /// <summary>지금 실제로 쓰고 있는 로그 파일 (원래 파일을 열 수 없으면 대체 파일).</summary>
     public static string FilePath => _filePath;
 
     static Logger()
@@ -43,25 +42,21 @@ internal static class Logger
     {
         try
         {
-            var errors = new List<string>();
-            // 약 10초 동안 다시 시도한다 (설치·업데이트 직후 잠깐 잠기는 경우)
-            var stream = RetryingFile.Open(PrimaryPath, FileMode.Create, 20, TimeSpan.FromMilliseconds(500), errors);
-            if (stream == null)
+            int pid = Environment.ProcessId;
+            using var writer = new LogFileWriter(PrimaryPath,
+                new[]
+                {
+                    Path.Combine(AppPaths.DataDir, $"twinput-{pid}.log"),
+                    Path.Combine(Path.GetTempPath(), "Twinput", $"twinput-{pid}.log"),
+                },
+                mirror: line => { try { Console.WriteLine(line); } catch { } });
+            while (!Queue.IsCompleted)
             {
-                stream = RetryingFile.Open(FallbackPath, FileMode.Create, 3, TimeSpan.FromMilliseconds(200), errors);
-                if (stream != null) _filePath = FallbackPath;
+                if (Queue.TryTake(out var line, 1000)) writer.Write(line);
+                else writer.Tick();   // 한가할 때: 대체 파일에 쓰는 중이면 원래 파일을 다시 열어 본다
+                _filePath = writer.CurrentPath ?? PrimaryPath;
             }
-
-            using var file = stream == null ? null : new StreamWriter(stream, new UTF8Encoding(false)) { AutoFlush = true };
-            foreach (var e in errors) Write(file, $"{DateTime.Now:HH:mm:ss.fff} 로그 파일 열기 실패: {e}");
-            foreach (var line in Queue.GetConsumingEnumerable()) Write(file, line);
         }
         catch { /* 로그 실패가 앱을 죽이면 안 된다 */ }
-    }
-
-    private static void Write(StreamWriter? file, string line)
-    {
-        try { file?.WriteLine(line); } catch { }
-        try { Console.WriteLine(line); } catch { }
     }
 }
