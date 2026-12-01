@@ -109,11 +109,17 @@ public interface IPhoneLink : IAsyncDisposable
 
     /// <summary>
     /// 동글이 <paramref name="duration"/> 동안 새 폰의 페어링을 받게 한다 (평소에는 거부한다).
-    /// 폰이 페어링을 시작하면 동글이 만든 6자리 번호가 <see cref="PhonePairing.Passkey"/> 로 오고, 앱은 이를 PC 화면에 보여 준다.
-    /// 사용자는 폰에 그 번호를 입력한다. 페어링이 끝나거나 시간이 지나면 다시 거부 상태가 된다.
+    /// 폰이 페어링을 시작하면 폰이 6자리 번호를 보여 주고 단계가 WaitingForPasskey 가 된다.
+    /// 사용자가 그 번호를 PC 에 입력하면 앱은 <see cref="SubmitPasskeyAsync"/> 로 넘긴다. 페어링이 끝나거나 시간이 지나면 다시 거부 상태가 된다.
     /// 시작했으면 true, 동글이 없거나 지원하지 않으면 false. UI 스레드에서 await 한다.
     /// </summary>
     Task<bool> OpenPairingAsync(TimeSpan duration) => Task.FromResult(false);
+
+    /// <summary>
+    /// WaitingForPasskey 단계에서 사용자가 PC 에 입력한 6자리 번호(숫자만, 앞자리 0 포함)를 동글에 넘긴다.
+    /// 넘겼으면 true, 그 단계가 아니거나 형식이 틀리거나 지원하지 않으면 false. 페어링 결과는 PairingChanged 로 온다. UI 스레드에서 await 한다.
+    /// </summary>
+    Task<bool> SubmitPasskeyAsync(string passkey) => Task.FromResult(false);
 
     /// <summary>열어 둔 페어링을 바로 닫는다. 열려 있지 않으면 아무것도 하지 않는다.</summary>
     void ClosePairing() { }

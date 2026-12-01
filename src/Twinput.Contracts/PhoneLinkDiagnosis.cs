@@ -66,7 +66,10 @@ public enum PhonePairingStage
     Closed,
     /// <summary>새 페어링을 받는 중 (폰에서 동글 이름을 고르기를 기다림).</summary>
     Open,
-    /// <summary>폰이 페어링을 시작해 번호 입력을 기다림. <see cref="PhonePairing.Passkey"/> 가 있다.</summary>
+    /// <summary>
+    /// 폰이 페어링을 시작해 6자리 번호를 보여 주고 있음. 사용자가 그 번호를 PC 에 입력하면 앱이
+    /// <see cref="IPhoneLink.SubmitPasskeyAsync"/> 로 넘긴다. <see cref="PhonePairing.Passkey"/> 는 null.
+    /// </summary>
     WaitingForPasskey,
     /// <summary>페어링 성공. 잠시 뒤 Closed 로 바뀐다.</summary>
     Paired,
@@ -76,7 +79,7 @@ public enum PhonePairingStage
 
 /// <summary>
 /// 동글 페어링 상태 한 건. <paramref name="DeviceName"/> 은 폰의 블루투스 목록에 보이는 동글 이름(예: "Twinput-3F2A"),
-/// <paramref name="Passkey"/> 는 WaitingForPasskey 일 때의 6자리 번호, <paramref name="ExpiresAt"/> 은 열린 페어링이 닫히는 시각(UTC),
+/// <paramref name="Passkey"/> 는 동글이 만든 번호를 PC 가 보여 줘야 하는 방식일 때만 쓰는 6자리 번호 (지금의 키보드 입력 방식에서는 null), <paramref name="ExpiresAt"/> 은 열린 페어링이 닫히는 시각(UTC),
 /// <paramref name="PairedPhones"/> 는 동글에 저장된 폰 수 (모르면 -1).
 /// </summary>
 public sealed record PhonePairing(PhonePairingStage Stage, string? DeviceName, string? Passkey, DateTimeOffset? ExpiresAt, int PairedPhones)
