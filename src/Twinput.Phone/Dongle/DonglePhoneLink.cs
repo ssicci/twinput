@@ -94,9 +94,33 @@ public sealed class DonglePhoneLink : IPhoneLink
 
     public (int Width, int Height) ScreenSize => (_processor.Tracker.Width, _processor.Tracker.Height);
 
-    // ---- screen size: learned over USB (or remembered from it) beats the chosen model, which beats the default ----
+    // ---- screen size: the phone app's report beats a size learned over USB (or remembered from it), which beats the
+    //      chosen model, which beats the default ----
 
     private volatile bool _screenLearned;
+    private volatile PhoneScreenReport? _phoneScreen;
+    private volatile string? _phoneModel;
+
+    /// <summary>The phone app's last screen report while the phone is connected; null without the app.</summary>
+    public PhoneScreenReport? PhoneScreen => _phoneScreen;
+
+    /// <summary>The phone model reported by the phone app (for display), or null.</summary>
+    public string? PhoneModel => _phoneModel;
+
+    /// <summary>Raised when the phone app's screen report changes (null when the phone disconnects). Any thread.</summary>
+    public event Action<PhoneScreenReport?>? PhoneScreenChanged;
+
+    private void ApplyPhoneScreen(PhoneScreenReport? report)
+    {
+        if (report == _phoneScreen) return;
+        _phoneScreen = report;
+        if (report != null)
+        {
+            Log($"phone app screen {report.Width}x{report.Height} rot={report.Rotation} fold={report.Fold}");
+            _queue.Writer.TryWrite(new Cmd(CmdKind.Resize) { A = report.Width, B = report.Height });
+        }
+        try { PhoneScreenChanged?.Invoke(report); } catch (Exception ex) { Log("PhoneScreenChanged subscriber error: " + ex.Message); }
+    }
     private (int Width, int Height)? _chosenScreen;
 
     /// <summary>The phone model's portrait screen size picked by the user; used while no size was learned over USB.</summary>
@@ -106,7 +130,7 @@ public sealed class DonglePhoneLink : IPhoneLink
         set
         {
             _chosenScreen = value is { Width: > 0, Height: > 0 } ? value : null;
-            if (_screenLearned) return;
+            if (_screenLearned || _phoneScreen != null) return;
             var size = _chosenScreen ?? DongleLinkOptions.DefaultScreenSize;
             _queue.Writer.TryWrite(new Cmd(CmdKind.Resize) { A = size.Width, B = size.Height });
         }
@@ -284,6 +308,7 @@ public sealed class DonglePhoneLink : IPhoneLink
     {
         if (width <= 0 || height <= 0) return;
         _screenLearned = true;
+        if (_phoneScreen != null) return;  // the phone app reports the live size (rotation, fold)
         _queue.Writer.TryWrite(new Cmd(CmdKind.Resize) { A = width, B = height });
     }
 
@@ -460,6 +485,8 @@ public sealed class DonglePhoneLink : IPhoneLink
         _session = null;
         Port = null;
         UpdatePairing(_ => PhonePairing.Unsupported);
+        ApplyPhoneScreen(null);
+        _phoneModel = null;
         if (reason != null) Log($"{session.PortName} lost: {reason}");
         _queue.Writer.TryWrite(new Cmd(CmdKind.Reset));
         session.Abandon();
@@ -522,6 +549,8 @@ public sealed class DonglePhoneLink : IPhoneLink
                     }
                     else if (_link._session != this) { /* not supervised yet or already given up */ }
                     else if (DongleProtocol.ParsePairingEvent(line) is { } pe) _link.ApplyPairingEvent(pe);
+                    else if (DongleProtocol.ParseScreenEvent(line) is { } screen) _link.ApplyPhoneScreen(screen);
+                    else if (DongleProtocol.ParseModelEvent(line) is { } model) { _link._phoneModel = model; _link.Log("phone app model " + model); }
                     else if (line == "OK" || line.StartsWith("ERR nothing to answer", StringComparison.Ordinal)) _link.ApplyAnswerReply(line == "OK");
                     else if (DongleProtocol.ParseBleEvent(line) is { } ble) _link.ApplyBle(ble);
                     else if (line.StartsWith("EVENT ", StringComparison.Ordinal) || line.StartsWith("ERR", StringComparison.Ordinal)) _link.Log("dongle: " + line);
@@ -568,6 +597,7 @@ public sealed class DonglePhoneLink : IPhoneLink
         LastStatus = s;
         ApplyPairingStatus(s);
         ApplyBle(s.Ble);
+        if (s.Screen != null || s.Ble != DongleBle.Connected) ApplyPhoneScreen(s.Screen);
     }
 
     private void ApplyBle(DongleBle ble)

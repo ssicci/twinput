@@ -131,6 +131,8 @@ public class DonglePhoneLinkTests
         public volatile bool PairingOpen;
         public volatile int Bonds = 1;
         public volatile bool AwaitingEntry;
+        /// <summary>The STATUS screen field of firmware 0.4.0+ (companion service).</summary>
+        public volatile string ScreenField = "screen=none";
 
         public void WriteLine(string line)
         {
@@ -138,7 +140,7 @@ public class DonglePhoneLinkTests
             Written.Enqueue(line);
             if (line == "S")
                 Incoming.Add(Pairing
-                    ? $"STATUS proto=1 fw=0.2.0 ble={Ble} bonds={Bonds} queue=0 name=Twinput-5686 pairing={(PairingOpen ? "open" : "closed")} left={(PairingOpen ? 60 : 0)} uptime=1"
+                    ? $"STATUS proto=1 fw=0.2.0 ble={Ble} bonds={Bonds} queue=0 name=Twinput-5686 pairing={(PairingOpen ? "open" : "closed")} left={(PairingOpen ? 60 : 0)} iocap=2 {ScreenField} uptime=1"
                     : $"STATUS proto=1 fw=0.1.0 ble={Ble} bonds=1 queue=0");
             else if (Pairing && line.StartsWith("P "))
             {
@@ -818,5 +820,75 @@ public class AutoPhoneLinkPairingTests
         public void SendMouse(int dx, int dy, PhoneMouseButtons buttons, int wheel) { }
         public void SendKeyboard(byte modifiers, ReadOnlySpan<byte> keys) { }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}
+
+
+public class DongleCompanionTests
+{
+    private static async Task<(DonglePhoneLink Link, DonglePhoneLinkTests.FakeConnection Conn)> Start(DongleLinkOptions? o = null)
+    {
+        var c = new DonglePhoneLinkTests.FakeConnection { Ble = "connected", Pairing = true };
+        var link = new DonglePhoneLink(new DonglePhoneLinkTests.FakeTransport { Ports = ["COM5"], Next = c }, o ?? new DongleLinkOptions
+        {
+            PollInterval = TimeSpan.FromMilliseconds(20), StatusInterval = TimeSpan.FromMilliseconds(50), Pause = _ => { },
+        });
+        await link.StartAsync(CancellationToken.None);
+        DonglePhoneLinkTests.WaitUntil(() => link.State == PhoneLinkState.Ready);
+        return (link, c);
+    }
+
+    [Fact]
+    public void Screen_reports_and_models_are_parsed()
+    {
+        Assert.Equal(new PhoneScreenReport(2184, 1968, 1, PhoneFold.Open), DongleProtocol.ParseScreenEvent("EVENT screen w=2184 h=1968 rot=1 fold=3"));
+        Assert.Null(DongleProtocol.ParseScreenEvent("EVENT screen w=0 h=1968 rot=1 fold=3"));
+        Assert.Null(DongleProtocol.ParseScreenEvent("EVENT screen w=10 h=10 rot=7 fold=3"));
+        Assert.Equal("SM-F966N", DongleProtocol.ParseModelEvent("EVENT model name=SM-F966N"));
+        Assert.Null(DongleProtocol.ParseModelEvent("EVENT model name=-"));
+        var st = DongleProtocol.ParseStatus("STATUS proto=1 fw=0.4.0 ble=connected bonds=1 queue=0 name=Twinput pairing=closed left=0 iocap=2 screen=1080x2520 rot=0 fold=1 uptime=3");
+        Assert.Equal(new PhoneScreenReport(1080, 2520, 0, PhoneFold.Folded), st!.Screen);
+        Assert.Null(DongleProtocol.ParseStatus("STATUS proto=1 fw=0.4.0 ble=connected bonds=1 screen=none uptime=3")!.Screen);
+    }
+
+    [Fact]
+    public async Task The_phone_apps_report_sets_the_screen_and_wins_over_USB_and_the_chosen_model()
+    {
+        var (link, c) = await Start();
+        await using var _l = link;
+        var seen = new System.Collections.Concurrent.ConcurrentQueue<PhoneScreenReport?>();
+        link.PhoneScreenChanged += seen.Enqueue;
+
+        c.Incoming.Add("EVENT screen w=1080 h=2520 rot=0 fold=1");   // folded, portrait
+        DonglePhoneLinkTests.WaitUntil(() => link.ScreenSize == (1080, 2520));
+        Assert.Equal(PhoneFold.Folded, link.PhoneScreen!.Fold);
+
+        link.SetScreen(1968, 2184);                                    // from USB: ignored while the app reports
+        link.ChosenScreenSize = (1440, 3120);                          // chosen model: ignored too
+        Thread.Sleep(100);
+        Assert.Equal((1080, 2520), link.ScreenSize);
+
+        c.Incoming.Add("EVENT screen w=2184 h=1968 rot=1 fold=3");   // unfolded and turned
+        DonglePhoneLinkTests.WaitUntil(() => link.ScreenSize == (2184, 1968));
+        c.Incoming.Add("EVENT model name=SM-F966N");
+        DonglePhoneLinkTests.WaitUntil(() => link.PhoneModel == "SM-F966N");
+        Assert.True(seen.Count >= 2);
+    }
+
+    [Fact]
+    public async Task A_report_in_STATUS_is_used_after_reconnecting_and_cleared_when_the_phone_leaves()
+    {
+        var (link, c) = await Start();
+        await using var _l = link;
+        c.ScreenField = "screen=1080x2520 rot=0 fold=1";
+        DonglePhoneLinkTests.WaitUntil(() => link.PhoneScreen != null);
+        Assert.Equal((1080, 2520), link.ScreenSize);
+
+        c.Ble = "advertising";
+        c.ScreenField = "screen=none";
+        c.Incoming.Add("EVENT ble=advertising");
+        DonglePhoneLinkTests.WaitUntil(() => link.PhoneScreen == null);
+        link.SetScreen(1968, 2184);                                    // without the app, USB's size applies again
+        DonglePhoneLinkTests.WaitUntil(() => link.ScreenSize == (1968, 2184));
     }
 }

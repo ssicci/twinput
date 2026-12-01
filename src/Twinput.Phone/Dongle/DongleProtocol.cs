@@ -61,7 +61,8 @@ public static class DongleProtocol
             int.TryParse(f.GetValueOrDefault("bonds"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int b) ? Math.Max(b, 0) : 0,
             f.GetValueOrDefault("name"),
             f.GetValueOrDefault("pairing") switch { "open" => true, "closed" => false, _ => null },
-            int.TryParse(f.GetValueOrDefault("left"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int left) ? left : 0);
+            int.TryParse(f.GetValueOrDefault("left"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int left) ? left : 0,
+            ParseScreenFields(f));
     }
 
     /// <summary>
@@ -79,6 +80,42 @@ public static class DongleProtocol
             f.GetValueOrDefault("passkey"),
             f.GetValueOrDefault("reason"));
     }
+
+    /// <summary>
+    /// Parses <c>EVENT screen w=… h=… rot=… fold=…</c> (firmware 0.4.0+): the phone app's report of the pointer screen.
+    /// Null for any other line or an invalid report.
+    /// </summary>
+    public static PhoneScreenReport? ParseScreenEvent(string line)
+    {
+        if (!line.StartsWith("EVENT screen ", StringComparison.Ordinal)) return null;
+        var f = ParseFields(line.AsSpan(6));
+        return Int(f, "w") is int w and > 0 && Int(f, "h") is int h and > 0 && Int(f, "rot") is int r and >= 0 and <= 3
+            ? new PhoneScreenReport(w, h, r, (PhoneFold)Math.Clamp(Int(f, "fold") ?? 0, 0, 3))
+            : null;
+    }
+
+    /// <summary>Parses <c>EVENT model name=…</c>. Null for any other line.</summary>
+    public static string? ParseModelEvent(string line)
+    {
+        if (!line.StartsWith("EVENT model ", StringComparison.Ordinal)) return null;
+        var name = ParseFields(line.AsSpan(6)).GetValueOrDefault("name");
+        return name is null or "-" ? null : name;
+    }
+
+    /// <summary>STATUS fields <c>screen=WxH rot= fold=</c>, or <c>screen=none</c>.</summary>
+    private static PhoneScreenReport? ParseScreenFields(Dictionary<string, string> f)
+    {
+        var s = f.GetValueOrDefault("screen");
+        if (s == null || s == "none") return null;
+        int x = s.IndexOf('x');
+        if (x <= 0) return null;
+        if (!int.TryParse(s[..x], NumberStyles.Integer, CultureInfo.InvariantCulture, out int w) ||
+            !int.TryParse(s[(x + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out int h) || w <= 0 || h <= 0) return null;
+        return new PhoneScreenReport(w, h, Math.Clamp(Int(f, "rot") ?? 0, 0, 3), (PhoneFold)Math.Clamp(Int(f, "fold") ?? 0, 0, 3));
+    }
+
+    private static int? Int(Dictionary<string, string> f, string key)
+        => int.TryParse(f.GetValueOrDefault(key), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : null;
 
     /// <summary><c>P &lt;seconds&gt;</c>: open pairing for 1–600 s, or close it with 0.</summary>
     public static string Pairing(int seconds) => string.Create(CultureInfo.InvariantCulture, $"P {Math.Clamp(seconds, 0, 600)}");
@@ -121,7 +158,15 @@ public enum DongleBle { Off, Advertising, Connected }
 /// A parsed STATUS reply. <paramref name="PairingOpen"/> is null for firmware without pairing control (before 0.2.0).
 /// </summary>
 public sealed record DongleStatus(int Proto, string Firmware, DongleBle Ble, int Bonds,
-    string? Name = null, bool? PairingOpen = null, int PairingSecondsLeft = 0);
+    string? Name = null, bool? PairingOpen = null, int PairingSecondsLeft = 0, PhoneScreenReport? Screen = null);
+
+public enum PhoneFold { Unknown = 0, Folded = 1, HalfOpen = 2, Open = 3 }
+
+/// <summary>
+/// The phone app's report of the display the pointer is on (companion service, firmware 0.4.0+): size in pixels in the
+/// current orientation, rotation in quarter turns, fold state.
+/// </summary>
+public sealed record PhoneScreenReport(int Width, int Height, int Rotation, PhoneFold Fold);
 
 /// <summary>A parsed <c>EVENT pairing=…</c> line.</summary>
 public sealed record DonglePairingEvent(string Kind, int? Seconds, string? Passkey, string? Reason);

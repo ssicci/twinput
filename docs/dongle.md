@@ -13,7 +13,7 @@ Source: `firmware/` (ESP-IDF project, target `esp32s3`).
 | ESP-IDF | v5.5.6 (Bluedroid host, `esp_hid` component) |
 | BLE name | `Twinput` on every dongle (firmware 0.2.0 and 0.2.1 used a unique `Twinput-XXXX`). Only a dongle whose pairing window is open is listed by phones, and pairing ends with the passkey typed on the PC that holds the dongle, so picking another person's dongle simply fails. Apps tell dongles apart by Bluetooth address |
 | Appearance | `0x03C1` (HID keyboard). BLE has no combined keyboard/mouse value; the mouse is announced by the report map |
-| Services | HID (0x1812), Battery (0x180F, always 100 %), Device Information (0x180A) |
+| Services | HID (0x1812), Battery (0x180F, always 100 %), Device Information (0x180A), Twinput companion (custom, firmware 0.4.0+, see below) |
 | Pairing | Closed by default: new phones are refused and the dongle is not listed as discoverable; bonded phones keep reconnecting. `P <seconds>` opens pairing; a new phone then pairs with LE Secure Connections and keyboard passkey entry, like a Bluetooth keyboard: the dongle declares KeyboardOnly, the phone shows a 6-digit passkey and the user types it on the PC, which sends `N <digits>`. Just Works is refused (firmware 0.2.1+; 0.2.0 used display-only, which failed on Android; before 0.2.0, Just Works with no window) |
 | Connection interval | The dongle asks for 7.5–10 ms on connect and again after encryption (Galaxy Z Fold7 grants 7.5 ms) |
 | Bonds | Stored in the dongle's NVS; survive power cycles and firmware updates that do not erase NVS |
@@ -62,6 +62,36 @@ python -m esptool --chip esp32s3 -p COM5 -b 460800 write_flash "@flash_args"   #
 | 1 | Output | Keyboard LEDs (5 bits: Num, Caps, Scroll, Compose, Kana) |
 | 2 | Input | Mouse: buttons (5 bits + 3 padding), X (int16 LE), Y (int16 LE), wheel (int8) |
 
+## Companion service (phone app → dongle)
+
+A custom GATT service, firmware 0.4.0+, through which the optional phone app reports the screen the pointer is on, so the PC can follow rotation and folding. It is platform-neutral: an Android app and a future iOS app (CoreBluetooth) use it the same way. The phone is already bonded and connected as a keyboard/mouse; the app opens a GATT client connection to the same device (by its bonded address, or by scanning for the name `Twinput`) on the same link. All characteristics require an encrypted link, so only a bonded phone can use them; no extra pairing is needed.
+
+| Item | UUID | Properties | Content |
+|---|---|---|---|
+| Service | `6d3f0001-2a4b-4c8e-9a1f-7e5b3c9d2f10` | | |
+| Screen | `6d3f0002-2a4b-4c8e-9a1f-7e5b3c9d2f10` | Write, Write Without Response (encrypted) | 8 bytes, below |
+| Model | `6d3f0003-2a4b-4c8e-9a1f-7e5b3c9d2f10` | Write (encrypted) | UTF-8 model name, at most 20 bytes (one write with the default MTU), e.g. `SM-F966N` |
+| Info | `6d3f0004-2a4b-4c8e-9a1f-7e5b3c9d2f10` | Read (encrypted) | ASCII, e.g. `Twinput fw=0.4.0 companion=1` (the app can check the service version) |
+
+Screen value, version 1 (little-endian):
+
+| Byte | Field | Meaning |
+|---|---|---|
+| 0 | version | `1` |
+| 1–2 | width | Width in pixels of the display the mouse pointer is on, **in the current orientation** (the coordinate space the pointer moves in) |
+| 3–4 | height | Height in pixels, current orientation |
+| 5 | rotation | Quarter turns from the display's natural orientation: 0, 1 (90°), 2 (180°), 3 (270°) |
+| 6 | fold | 0 unknown, 1 folded (cover screen), 2 half open, 3 open |
+| 7 | reserved | `0` (may be left out: 7 bytes are accepted) |
+
+Example: a Fold7 folded, upright, cover screen 1080 × 2520 → `01 38 04 D8 09 00 01 00`.
+
+Firmware updates that change services: Android and iOS cache a bonded device's services. Once per firmware version, the dongle sends a Service Changed indication on the first encrypted connection (firmware 0.4.1+; the announced version is kept in NVS), so the phone reads the new list. Seen in testing with 0.4.0: the phone did not list this service until its cache was refreshed by hand.
+
+When to write: once after connecting, then on every change of the pointer display's size, rotation or fold state (Android: `DisplayManager.DisplayListener` plus Jetpack WindowManager for folding). Write the model once after connecting. The dongle forgets both when the phone disconnects, so write them again after every reconnect.
+
+On the PC the phone app's report beats a size learned over USB, which beats the phone model chosen in Twinput, which beats the default (Fold7 unfolded).
+
 ## Serial protocol (version 1)
 
 The serial port carries ASCII text lines. Each line ends with `\n` (a preceding `\r` is ignored). Fields are separated by one or more spaces. Baud rate settings are ignored (USB). Lines longer than 127 characters are discarded with an `ERR` reply.
@@ -98,6 +128,8 @@ The host should ignore any line it does not recognise: the ESP32-S3 boot ROM pri
 | `EVENT pairing=compare passkey=<6 digits>` | Numeric comparison (`I 1`): the phone shows the same number; answer `N yes` or `N no` |
 | `EVENT pairing=paired` / `EVENT pairing=failed reason=0x<hex>` | Result of that pairing (a wrong passkey fails). `pairing=closed` follows |
 | `EVENT pairing=rejected` | A phone tried to pair while pairing was closed |
+| `EVENT screen w=<px> h=<px> rot=<0-3> fold=<0-3>` | The phone app reported its screen (companion service). STATUS repeats the last report as `screen=<w>x<h> rot= fold=` (`screen=none` without one since the phone connected) |
+| `EVENT model name=<text>` | The phone app reported the phone model (spaces and `=` become `_`) |
 | `EVENT disconnect reason=0x<hex>`, `EVENT auth=ok`, `EVENT auth=fail reason=0x<hex>` | Diagnostic events |
 | `OK` | Command done |
 | `ERR <reason>` | The last command was rejected and ignored |

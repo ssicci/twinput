@@ -45,7 +45,7 @@ static volatile uint32_t s_sent;  // reports handed to BLE since boot
 
 static void out_line(const char *fmt, ...)
 {
-    char buf[160];
+    char buf[256];  // STATUS is about 200 characters
     va_list ap;
     va_start(ap, fmt);
     int n = vsnprintf(buf, sizeof(buf) - 1, fmt, ap);
@@ -264,9 +264,11 @@ static void handle_line(char *line)
         cmd_release();
     } else if (strcmp(tok[0], "S") == 0 && n == 1) {
         int iv = g_conn_interval * 125;  // 1.25 ms units → 0.01 ms
-        out_line("STATUS proto=%d fw=%s ble=%s bonds=%d queue=%d name=%s pairing=%s left=%d iocap=%u uptime=%lld reset=%d disc=%d auth=%d interval=%d.%02d sent=%lu",
+        char screen[48];
+        companion_status(screen, sizeof(screen));
+        out_line("STATUS proto=%d fw=%s ble=%s bonds=%d queue=%d name=%s pairing=%s left=%d iocap=%u %s uptime=%lld reset=%d disc=%d auth=%d interval=%d.%02d sent=%lu",
                  TW_PROTO_VERSION, TW_FW_VERSION, ble_state_name(ble_state()), ble_bond_count(), queue_count(),
-                 ble_device_name(), ble_pairing_is_open() ? "open" : "closed", ble_pairing_seconds_left(), ble_io_cap(),
+                 ble_device_name(), ble_pairing_is_open() ? "open" : "closed", ble_pairing_seconds_left(), ble_io_cap(), screen,
                  esp_timer_get_time() / 1000000, (int)esp_reset_reason(), g_last_disconnect_reason,
                  g_last_auth_status, iv / 100, iv % 100, (unsigned long)s_sent);
     } else if (strcmp(tok[0], "N") == 0 && n == 2) {
