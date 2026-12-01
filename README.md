@@ -37,11 +37,11 @@ Requires Windows 10 (version 2004) or later, 64-bit.
 1. Plug the Twinput dongle into a USB port of the laptop.
 2. Right-click the tray icon and choose **Pair a new phone…**. The dongle normally refuses new phones; this opens it for 60 seconds, and a window tells you what to do:
 
-   ![The pairing window shows a 6-digit number to type on the phone](docs/images/en/pairing.png)
+   ![The pairing window asks for the 6-digit number shown on the phone](docs/images/en/pairing.png)
 
-   - On the phone, turn on Bluetooth, open the Bluetooth settings and choose the dongle. Every dongle has its own name (`Twinput-` plus four characters, for example `Twinput-3F2A`); the window shows it.
-   - When the phone asks for a number, type the 6-digit number shown in the window. The window then says it is paired and closes by itself. If it fails or the time runs out, choose **Try again**.
-   - The phone remembers the dongle, so you pair each phone only once, and the dongle can move between laptops. The tray icon shows the green check once the phone is connected.
+   - On the phone, turn on Bluetooth, open the Bluetooth settings and choose **Twinput** (every dongle is called that; only a dongle whose pairing window is open is listed).
+   - The phone then shows a **6-digit number**. Type it into the box in the pairing window (digits only; leading zeros count) and press **Confirm** or Enter. The window then says it is paired and closes by itself. If the number is wrong, the phone cancels, or the time runs out, choose **Try again**. While the window is open, Twinput does not switch to the phone, so your keyboard types into the window.
+   - The phone remembers the dongle, so you pair each phone only once, and the dongle can move between laptops. The tray icon shows the green check once the phone is connected. The dongle's LED shows the state: **blue** blinking = pairing window open, **purple** blinking = a phone is pairing (type its number), **green** = a phone is connected.
 3. Choose your phone under **Phone model** in the tray menu (for example **Galaxy Z Fold7, unfolded**). The dongle cannot read the phone's screen size, so Twinput uses the size of the model you choose to estimate where the phone cursor is. If your phone is not listed, use **Custom size…** and enter the screen size in pixels with the phone held upright. For a foldable, choose one screen (unfolded or folded) for now. Galaxy S+ and Ultra models list both resolutions (QHD+ is the panel's own; many people run FHD+ in **Settings → Display → Screen resolution**).
 4. *(Recommended)* Turn off the phone's **pointer acceleration**. With it on, fast mouse movements make the return to the laptop late. Turn it off in the phone's mouse settings (for example **Settings → General management → Mouse and trackpad**; the name may differ).
 

@@ -32,7 +32,7 @@ public static class GuidanceTable
 
     /// <summary>
     /// 문제 없음(None)에는 null. culture 를 생략하면 현재 앱 언어.
-    /// <paramref name="dongleName"/> 은 페어링 안내에 넣을 동글 이름 (<see cref="Twinput.Contracts.PhonePairing.DeviceName"/>).
+    /// <paramref name="dongleName"/> 은 페어링 안내에 넣을 동글 이름 (<see cref="Twinput.Contracts.PhonePairing.DeviceName"/>, 지금은 모든 동글이 "Twinput").
     /// <paramref name="usbLinkEnabled"/> 가 false 면(USB 케이블 연결을 꺼 둔 상태) "USB 케이블로 연결하세요" 단계는 효과가 없으므로,
     /// 동글 해결 단계를 먼저 두고 마지막에 고급 설정에서 USB 케이블 연결을 켜라는 안내로 바꾼다 (키 접미사 _StepsUsbOff, 있을 때만).
     /// </summary>
@@ -40,7 +40,7 @@ public static class GuidanceTable
     {
         if (!Keys.TryGetValue(problem, out var k)) return null;
         string stepsKey = !usbLinkEnabled && UsbOffVariants.Contains(problem) ? k + "_StepsUsbOff" : k + "_Steps";
-        // 페어링 단계의 {0} 은 폰의 블루투스 목록에 보이는 동글 이름. 모르면 "Twinput-로 시작하는 기기".
+        // 페어링 단계의 {0} 은 폰의 블루투스 목록에 보이는 동글 이름. 모르면 "Twinput" (지금은 모든 동글의 이름).
         string device = string.IsNullOrWhiteSpace(dongleName) ? L.T("Pairing_UnknownDevice", culture) : dongleName;
         string[] steps = L.T(stepsKey, culture).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(st => st.Replace("{0}", device)).ToArray();
         return new Guidance(L.T(k + "_Short", culture), L.T(k + "_Cause", culture), steps, true);

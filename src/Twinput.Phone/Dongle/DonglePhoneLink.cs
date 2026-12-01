@@ -135,8 +135,8 @@ public sealed class DonglePhoneLink : IPhoneLink
 
     /// <summary>
     /// Keyboard entry: hands the 6-digit passkey the phone shows (typed by the user on the PC) to the dongle.
-    /// True when the dongle accepted it for the pending pairing; the result arrives as Paired or Failed.
-    /// Not in IPhoneLink yet (the contract's WaitingForPasskey assumes the PC shows the passkey).
+    /// True when the dongle accepted it for the pending pairing; the result arrives as Paired or Failed. False without a
+    /// dongle, outside WaitingForPasskey, or when it is not exactly six digits (<see cref="IPhoneLink.SubmitPasskeyAsync"/>).
     /// </summary>
     public async Task<bool> SubmitPasskeyAsync(string passkey)
     {

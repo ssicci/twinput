@@ -295,4 +295,42 @@ public class EntryGuardTests
         Assert.Equal(a.Select(m => m.Id), b.Select(m => m.Id));
         Assert.Equal(a.Count, a.Select(m => m.Id).Distinct().Count());   // 모니터마다 다른 ID
     }
+
+    // ---- 페어링 창이 열려 있는 동안에는 폰 모드에 들어가지 않는다 ----
+
+    [Fact]
+    public void BlockedEntryKeepsTheKeyboardOnTheLaptopUntilUnblocked()
+    {
+        var c = Make(PhoneSide.Right, EntryGuard.None, 0, 1000);
+        c.EntryBlocked = true;
+        c.OnRawMove(5, 0, 1999, 500);                       // 경계를 밀어도
+        Assert.Equal(InputMode.Laptop, c.Mode);
+        Assert.False(c.OnKey(0x31, 0x02, false, true));     // 키보드는 Windows(창)로 간다
+        c.EntryBlocked = false;
+        c.OnRawMove(5, 0, 1999, 500);
+        Assert.Equal(InputMode.Phone, c.Mode);
+    }
+
+    [Fact]
+    public void BlockingWhileInPhoneModeReturnsToTheLaptopFirst()
+    {
+        var c = Make(PhoneSide.Right, EntryGuard.None, 0, 1000);
+        c.OnRawMove(5, 0, 1999, 500);
+        Assert.Equal(InputMode.Phone, c.Mode);
+        c.EntryBlocked = true;
+        Assert.Equal(InputMode.Laptop, c.Mode);
+        Assert.Equal("Leave", _link.Calls[^1]);
+        Assert.True(c.EntryBlocked);
+    }
+
+    [Fact]
+    public void BlockingIsIndependentOfPause()
+    {
+        var c = Make(PhoneSide.Right, EntryGuard.None, 0, 1000);
+        c.EntryBlocked = true;
+        c.Enabled = false;
+        c.Enabled = true;                                   // 일시 정지를 풀어도 막힌 채
+        c.OnRawMove(5, 0, 1999, 500);
+        Assert.Equal(InputMode.Laptop, c.Mode);
+    }
 }

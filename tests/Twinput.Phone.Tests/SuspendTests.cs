@@ -26,7 +26,22 @@ public sealed class SuspendTests : IDisposable
         public IReadOnlyList<string> GetPresentUsbDeviceIds() => [];
     }
 
-    private int CallCount() => File.Exists(Calls) ? File.ReadAllLines(Calls).Length : 0;
+    private int CallCount() => CallLines().Length;
+
+    /// <summary>The fake adb's call log. cmd.exe may be appending to it right now: share the file and retry.</summary>
+    private string[] CallLines()
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                if (!File.Exists(Calls)) return [];
+                using var f = new FileStream(Calls, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                return new StreamReader(f).ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            }
+            catch (IOException) when (attempt < 50) { Thread.Sleep(20); }
+        }
+    }
 
     [Fact]
     public async Task Suspended_link_runs_no_adb_until_resumed()
@@ -58,7 +73,7 @@ public sealed class SuspendTests : IDisposable
             new AdbPhoneLinkOptions { PollInterval = TimeSpan.FromMilliseconds(50), KeepScreenOnStateFile = Path.Combine(_dir, "k.json") }, new NoUsb())
         { AdbProcessPaths = adbProcesses, OtherTwinputAdbUser = () => mcpRunning };
 
-    private bool KillServerCalled() => File.Exists(Calls) && File.ReadAllLines(Calls).Any(l => l.Trim() == "kill-server");
+    private bool KillServerCalled() => CallLines().Any(l => l == "kill-server");
 
     [Fact]
     public async Task Turning_the_link_off_ends_the_adb_server_it_started()
@@ -69,7 +84,7 @@ public sealed class SuspendTests : IDisposable
         await WaitUntil(() => CallCount() >= 1);
         link.Suspended = true;
         await WaitUntil(KillServerCalled);
-        Assert.Equal("kill-server", File.ReadAllLines(Calls)[^1].Trim()); // after every other command of ours
+        Assert.Equal("kill-server", CallLines()[^1]); // after every other command of ours
         int calls = CallCount();
         await Task.Delay(300);
         Assert.Equal(calls, CallCount());   // nothing restarts it while off

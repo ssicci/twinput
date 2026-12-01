@@ -180,7 +180,7 @@ public class DonglePhoneLinkTests
         var sw = Stopwatch.StartNew();
         while (!cond())
         {
-            if (sw.Elapsed > TimeSpan.FromSeconds(3)) throw new TimeoutException();
+            if (sw.Elapsed > TimeSpan.FromSeconds(10)) throw new TimeoutException(); // generous: the first run after a build is slow
             Thread.Sleep(10);
         }
     }
@@ -769,6 +769,45 @@ public class DonglePairingTests
     }
 
     private sealed class NoLink : IPhoneLink
+    {
+        public PhoneLinkState State => PhoneLinkState.Disconnected;
+        public event Action<PhoneLinkState>? StateChanged { add { } remove { } }
+        public event Action<double>? ExitRequested { add { } remove { } }
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public void Enter(double yRatio) { }
+        public void Leave() { }
+        public void SendMouse(int dx, int dy, PhoneMouseButtons buttons, int wheel) { }
+        public void SendKeyboard(byte modifiers, ReadOnlySpan<byte> keys) { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}
+
+public class AutoPhoneLinkPairingTests
+{
+    [Fact]
+    public async Task Passkey_typed_on_the_PC_goes_to_the_dongle()
+    {
+        var c = new DonglePhoneLinkTests.FakeConnection { Ble = "advertising", Pairing = true };
+        var t = new DonglePhoneLinkTests.FakeTransport();
+        var dongle = new DonglePhoneLink(t, DonglePhoneLinkTests.FastOptions());
+        IPhoneLink auto = new AutoPhoneLink(dongle, new NullLink(), () => null);
+        await using var _a = auto;
+        await auto.StartAsync(CancellationToken.None);
+        Assert.False(await auto.SubmitPasskeyAsync("028199"));           // no dongle
+
+        t.Next = c;
+        t.Ports = ["COM5"];
+        DonglePhoneLinkTests.WaitUntil(() => auto.Pairing.Stage == PhonePairingStage.Closed);
+        Assert.True(await auto.OpenPairingAsync(TimeSpan.FromSeconds(60)));
+        c.AwaitingEntry = true;
+        c.Incoming.Add("EVENT pairing=enter");
+        DonglePhoneLinkTests.WaitUntil(() => auto.Pairing.Stage == PhonePairingStage.WaitingForPasskey);
+        Assert.False(await auto.SubmitPasskeyAsync("12345"));
+        Assert.True(await auto.SubmitPasskeyAsync("028199"));
+        Assert.Contains("N 028199", c.Written);
+    }
+
+    private sealed class NullLink : IPhoneLink
     {
         public PhoneLinkState State => PhoneLinkState.Disconnected;
         public event Action<PhoneLinkState>? StateChanged { add { } remove { } }

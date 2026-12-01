@@ -6,18 +6,18 @@ Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `-
 ## [Unreleased]
 
 ### Added
-- **Pair a new phone…** (tray menu): the dongle normally refuses new phones; this opens it for 60 seconds and shows a window that guides you: choose the dongle (`Twinput-` plus four characters) in the phone's Bluetooth settings, then type the 6-digit number shown in the window on the phone. The window closes itself when paired; if it fails or time runs out you can try again. Closing the window closes pairing.
-- **Forget all phones paired with the dongle…** (tray menu, advanced): asks for confirmation and reminds you to delete the dongle in each phone's Bluetooth settings too.
+- **Pair a new phone…** (tray menu): the dongle normally refuses new phones; this opens it for 60 seconds and shows a window that guides you. On the phone, choose **Twinput** in the Bluetooth settings; the phone then shows a 6-digit number, which you type into the box in the pairing window (digits only, leading zeros allowed) and confirm with the button or Enter. The window shows progress and an error if the number is not accepted, closes itself when paired, and offers **Try again** if it fails or time runs out. Closing the window closes pairing. While the window is open Twinput does not switch to the phone, so your keyboard types into the window. The dongle's LED shows blue while the window is open, purple while a phone is pairing and green when connected.
+- **Forget all phones paired with the dongle…** (tray menu, advanced): asks for confirmation and reminds you to delete the dongle (Twinput) in each phone's Bluetooth settings too.
 - **Phone model** (tray menu): choose your phone (Galaxy Z Fold7 unfolded/folded, Z Flip7 main/cover, Z Flip7 FE, S25, S25+/Ultra) or enter a **custom size**. The dongle cannot read the phone's screen size, so the chosen size is used to estimate the phone cursor position. For foldables choose one screen for now. The choice is saved and applied at startup.
-- The connection help now points to **Pair a new phone…** and shows the dongle's own name (or "the device whose name starts with Twinput-" when it is not known).
+- The connection help now points to **Pair a new phone…** and says to choose **Twinput** on the phone and type the number it shows into the pairing window on the laptop.
 
 ---
 
 ### 추가
-- **새 폰 페어링…**(트레이 메뉴): 동글은 평소에 새 폰을 거부하는데, 이 메뉴가 60초 동안 문을 열고 안내 창을 띄웁니다. 폰의 블루투스 설정에서 동글(`Twinput-`과 네 글자)을 선택한 뒤, 창에 나온 6자리 번호를 폰에 입력하세요. 페어링되면 창이 저절로 닫히고, 실패하거나 시간이 지나면 다시 시도할 수 있습니다. 창을 닫으면 페어링도 닫힙니다.
-- **동글의 페어링 모두 지우기…**(트레이 메뉴, 고급): 확인을 받고, 각 폰의 블루투스 설정에서도 동글을 삭제하라고 알려 줍니다.
+- **새 폰 페어링…**(트레이 메뉴): 동글은 평소에 새 폰을 거부하는데, 이 메뉴가 60초 동안 문을 열고 안내 창을 띄웁니다. 폰의 블루투스 설정에서 **Twinput**을 선택하면 폰이 6자리 번호를 보여 주고, 그 번호를 페어링 창의 입력란에 입력(숫자만, 앞자리 0 허용)한 뒤 확인 버튼이나 Enter를 누르세요. 창은 진행 상황과, 번호가 받아들여지지 않았을 때의 오류를 보여 주고, 페어링되면 저절로 닫히며, 실패하거나 시간이 지나면 **다시 시도**를 줍니다. 창을 닫으면 페어링도 닫힙니다. 창이 열려 있는 동안 Twinput이 폰 모드로 넘어가지 않아 키보드 입력이 창에 들어갑니다. 동글의 LED는 창이 열려 있으면 파랑, 폰이 페어링 중이면 보라, 연결되면 초록입니다.
+- **동글의 페어링 모두 지우기…**(트레이 메뉴, 고급): 확인을 받고, 각 폰의 블루투스 설정에서도 동글(Twinput)을 삭제하라고 알려 줍니다.
 - **폰 기종**(트레이 메뉴): 내 폰(Galaxy Z Fold7 펼침/접힘, Z Flip7 메인/커버, Z Flip7 FE, S25, S25+/Ultra)을 고르거나 **직접 입력**할 수 있습니다. 동글은 폰의 화면 크기를 알 수 없어서 고른 크기로 폰 커서 위치를 추정합니다. 폴드·플립은 지금은 화면 하나를 골라야 합니다. 선택은 저장되고 시작할 때 적용됩니다.
-- 연결 문제 안내가 **새 폰 페어링…**을 알려 주고 동글의 이름을 보여 줍니다(모르면 "Twinput-로 시작하는 이름의 기기").
+- 연결 문제 안내가 **새 폰 페어링…**을 알려 주고, 폰에서 **Twinput**을 선택한 뒤 폰에 표시된 번호를 노트북의 페어링 창에 입력하라고 안내합니다.
 
 ## [0.10.0] - 2026-12-01
 

@@ -163,9 +163,10 @@ internal sealed class TrayApp : ApplicationContext
             return;
         }
         _controller.EmergencyExit();
+        _controller.EntryBlocked = true;   // 창이 열려 있는 동안은 폰 모드에 들어가지 않는다 (키보드가 폰으로 가면 번호를 칠 수 없다)
         var form = new PairingForm(_link);
         _pairingForm = form;
-        form.FormClosed += (_, _) => _pairingForm = null;
+        form.FormClosed += (_, _) => { _pairingForm = null; _controller.EntryBlocked = false; };
         form.Show();
         form.TopMost = true;   // 트레이 앱이라 포커스를 못 얻을 수 있으므로 잠깐 위로 올린다
         form.BeginInvoke(() => { if (!form.IsDisposed) form.TopMost = false; });
@@ -294,7 +295,7 @@ internal sealed class TrayApp : ApplicationContext
         dev.DropDownItems.Add("No warnings", null, (_, _) => fake.SetDiagnosis(fake.Diagnosis.Problem, PhoneLinkWarnings.None));
         dev.DropDownItems.Add(new ToolStripSeparator());
         dev.DropDownItems.Add(new ToolStripSeparator());
-        dev.DropDownItems.Add("Pairing: phone starts (passkey 123456)", null, (_, _) => fake.SimulatePhoneStartsPairing("123456"));
+        dev.DropDownItems.Add("Pairing: phone shows a number (type 123456)", null, (_, _) => fake.SimulatePhoneStartsPairing());
         dev.DropDownItems.Add("Pairing: succeeds", null, (_, _) => fake.SimulatePairingResult(true));
         dev.DropDownItems.Add("Pairing: fails", null, (_, _) => fake.SimulatePairingResult(false));
         dev.DropDownItems.Add("Pairing: not supported", null, (_, _) => fake.SetPairingSupported(false));

@@ -71,6 +71,22 @@ public sealed class ModeController
         }
     }
 
+    private bool _entryBlocked;
+
+    /// <summary>
+    /// true 면 폰 모드에 들어가지 않고, 폰 모드였다면 즉시 복귀한다 (일시 정지와 별개).
+    /// 페어링 창이 열려 있는 동안 키보드 입력이 폰으로 넘어가 창에 번호를 칠 수 없게 되는 것을 막는다.
+    /// </summary>
+    public bool EntryBlocked
+    {
+        get => _entryBlocked;
+        set
+        {
+            _entryBlocked = value;
+            if (value) EmergencyExit();
+        }
+    }
+
     /// <summary>false(일시 정지)면 폰 모드에 들어가지 않고, 폰 모드였다면 즉시 복귀한다.</summary>
     public bool Enabled
     {
@@ -94,7 +110,7 @@ public sealed class ModeController
             return;
         }
 
-        if (!_enabled || _slot is not { } s) { _pushed = 0; return; }
+        if (!_enabled || _entryBlocked || _slot is not { } s) { _pushed = 0; return; }
         var m = s.Monitor;
         bool vertical = s.Side is PhoneSide.Right or PhoneSide.Left;
         int along = vertical ? cursorY : cursorX;

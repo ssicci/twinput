@@ -66,12 +66,14 @@ internal static class DocImages
         CaptureForm(new PhoneSlotForm(monitors, slot), path);
     }
 
-    /// <summary>페어링 창: 폰이 페어링을 시작해 번호를 기다리는 화면 (가짜 링크, 예시 번호와 예시 동글 이름).</summary>
+    /// <summary>페어링 창: 폰이 보여 준 번호를 입력하는 화면 (가짜 링크, 예시 번호).</summary>
     private static void PairingImage(string path)
     {
         var fake = new FakePhoneLink(_ => { });
         var form = new PairingForm(fake);
-        form.Apply(new PhonePairing(PhonePairingStage.WaitingForPasskey, "Twinput-3F2A", "123456", DateTimeOffset.UtcNow.AddSeconds(47), 1));
+        form.Apply(new PhonePairing(PhonePairingStage.WaitingForPasskey, "Twinput", null, DateTimeOffset.UtcNow.AddSeconds(47), 1));
+        form.SetCodeText("482915");   // 예시 번호
+        form.CodeBox.TabStop = false;   // 캡처에서 입력란이 처음 포커스를 받아 전체 선택(파란 배경)되지 않게 한다
         CaptureForm(form, path);
     }
 
@@ -109,7 +111,7 @@ internal static class DocImages
             () => true, () => { },
             () => CompanionState.NotInstalled, () => { },
             () => { }, () => { }, () => { }, _ => { }, () => { }, usbLinkEnabled: () => false,   // 기본(동글) 상태: USB 전용 항목은 숨겨진다
-            pairing: () => new PhonePairing(PhonePairingStage.Closed, "Twinput-3F2A", null, null, 1), phoneModel: () => "z-fold7-unfolded");
+            pairing: () => new PhonePairing(PhonePairingStage.Closed, "Twinput", null, null, 1), phoneModel: () => "z-fold7-unfolded");
         menu.Guide.Enabled = true;
         var strip = menu.Strip;
         strip.CreateControl();

@@ -145,6 +145,7 @@ public sealed class AutoPhoneLink : IPhoneLink
         remove => _dongle.PairingChanged -= value;
     }
     public Task<bool> OpenPairingAsync(TimeSpan duration) => _dongle.OpenPairingAsync(duration);
+    public Task<bool> SubmitPasskeyAsync(string passkey) => _dongle.SubmitPasskeyAsync(passkey);
     public void ClosePairing() => _dongle.ClosePairing();
     public Task<bool> ForgetPairedPhonesAsync() => _dongle.ForgetPairedPhonesAsync();
     public (int Width, int Height)? ChosenScreenSize
@@ -193,6 +194,15 @@ public sealed class AutoPhoneLink : IPhoneLink
 
     /// <summary>Copies the adb link's screen size and gain to the dongle and the store while adb is Ready.</summary>
     internal void SyncScreen()
+    {
+        // One at a time: the 2-second loop and a direct call could otherwise both see a new size, and the one that
+        // loses the race returned before the other had saved it (seen as a flaky test).
+        lock (_screenLock) SyncScreenCore();
+    }
+
+    private readonly object _screenLock = new();
+
+    private void SyncScreenCore()
     {
         if (!_usbEnabled || _adb.State != PhoneLinkState.Ready) return;
         var s = _adbScreen();

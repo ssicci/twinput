@@ -28,7 +28,7 @@ public sealed class FakePhoneLink : IPhoneLink
     }
 
     // ---- 페어링 흉내 (개발용) ----
-    private PhonePairing _pairing = new(PhonePairingStage.Closed, "Twinput-3F2A", null, null, 1);
+    private PhonePairing _pairing = new(PhonePairingStage.Closed, "Twinput", null, null, 1);
     private System.Threading.Timer? _pairTimer;
     public PhonePairing Pairing => _pairing;
     public event Action<PhonePairing>? PairingChanged;
@@ -63,9 +63,21 @@ public sealed class FakePhoneLink : IPhoneLink
         return Task.FromResult(true);
     }
 
-    /// <summary>개발 메뉴용: 폰이 페어링을 시작해 번호 입력을 기다리는 상태.</summary>
-    public void SimulatePhoneStartsPairing(string passkey)
-        => SetPairing(_pairing with { Stage = PhonePairingStage.WaitingForPasskey, Passkey = passkey, ExpiresAt = _pairing.ExpiresAt ?? DateTimeOffset.UtcNow + TimeSpan.FromSeconds(60) });
+    /// <summary>가짜 폰이 보여 주는 번호 (개발 메뉴에서 이 번호를 입력하면 성공, 다른 번호면 실패).</summary>
+    public const string FakePasskey = "123456";
+
+    /// <summary>개발 메뉴용: 폰이 페어링을 시작해 6자리 번호를 보여 주는 상태 (<see cref="PhonePairing.Passkey"/> 는 null).</summary>
+    public void SimulatePhoneStartsPairing()
+        => SetPairing(_pairing with { Stage = PhonePairingStage.WaitingForPasskey, Passkey = null, ExpiresAt = _pairing.ExpiresAt ?? DateTimeOffset.UtcNow + TimeSpan.FromSeconds(60) });
+
+    /// <summary>사용자가 PC 에 입력한 번호를 받는다. 형식이 틀리거나 번호를 기다리는 단계가 아니면 false.</summary>
+    public Task<bool> SubmitPasskeyAsync(string passkey)
+    {
+        if (_pairing.Stage != PhonePairingStage.WaitingForPasskey || passkey is not { Length: 6 } || !passkey.All(c => c is >= '0' and <= '9'))
+            return Task.FromResult(false);
+        SimulatePairingResult(passkey == FakePasskey);   // 결과는 PairingChanged 로 온다
+        return Task.FromResult(true);
+    }
 
     /// <summary>개발 메뉴용: 페어링 결과 (성공이면 폰 수가 늘고, 잠시 뒤 Closed 로 돌아온다).</summary>
     public void SimulatePairingResult(bool success)
@@ -83,7 +95,7 @@ public sealed class FakePhoneLink : IPhoneLink
 
     /// <summary>개발 메뉴용: 동글이 없거나 페어링을 지원하지 않는 상태로 바꾼다 (또는 되돌린다).</summary>
     public void SetPairingSupported(bool supported)
-        => SetPairing(supported ? new PhonePairing(PhonePairingStage.Closed, "Twinput-3F2A", null, null, 1) : PhonePairing.Unsupported);
+        => SetPairing(supported ? new PhonePairing(PhonePairingStage.Closed, "Twinput", null, null, 1) : PhonePairing.Unsupported);
 
     private (int Width, int Height)? _chosenScreenSize;
     public (int Width, int Height)? ChosenScreenSize
