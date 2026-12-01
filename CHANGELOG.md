@@ -3,7 +3,7 @@
 Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `---` line and the Korean notes. `## [Unreleased]` collects the changes for the next release; `scripts/release.ps1 X.Y.Z` renames it to the new version and date. The app's update window (current language only) and the GitHub release notes show the entry as written (the app UI is available in Korean and English).
 버전마다 `## [X.Y.Z] - 날짜` 항목을 두고, 영문 설명 다음에 `---` 줄과 한글 설명을 씁니다. `## [Unreleased]`에는 다음 릴리스의 변경 내용을 모아 두고, `scripts/release.ps1 X.Y.Z`가 이를 새 버전과 날짜로 바꿉니다. 업데이트 창에는 현재 언어 부분만, GitHub 릴리스 노트에는 이 내용이 그대로 나옵니다.
 
-## [Unreleased]
+## [0.12.0] - 2026-12-02
 
 ### Fixed
 - The log could silently disappear while another program (for example a log viewer such as tail) had `twinput.log` open: Twinput waited about 10 seconds to open it and, if the fallback file could not be opened either, dropped every line. Now it moves on after a moment to `twinput-<pid>.log` in the same folder (or in TEMP), says why on the first line of that file, never drops lines (they are kept in memory until a file can be opened), and goes back to `twinput.log` once it is free. The log is also opened so that read-only watchers can keep reading while Twinput writes.
@@ -11,6 +11,7 @@ Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `-
 ### Added
 - **Get phone helper app…** (tray menu, always shown): a window with a QR code and the download address (with a **Copy** button) for the phone helper app, so people who only use the dongle can install it without a USB cable or USB debugging. Scan the QR code, allow **Install unknown apps** the first time, install, then open the app and allow **Nearby devices**. The helper app is optional; it makes the cursor cross the screen edge exactly when the phone is rotated or folded. The release workflow now also uploads the signed app as the release asset `Twinput-Companion.apk` (the QR code points to the latest release). **Install phone helper app…** is unchanged and still appears only with the USB cable connection.
 - QR codes are drawn with QRCoder (MIT), listed in the third-party notices.
+- The phone helper app now finds the paired Twinput dongle by itself and tells it the phone's screen size, rotation, fold state and model, again whenever they change (needs dongle firmware 0.4.1 or later). It needs no developer options or USB debugging: on first start it asks for **Nearby devices** and points to the battery setting. Switching USB debugging with the cable moved to an optional setting in the app, off by default.
 
 ---
 
@@ -20,6 +21,7 @@ Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `-
 ### 추가
 - **폰 도우미 앱 받기…**(트레이 메뉴, 항상 표시): 폰 도우미 앱의 QR 코드와 다운로드 주소(**복사** 버튼 포함)를 보여 주는 창이 생겼습니다. 동글만 쓰는 사용자도 USB 케이블이나 USB 디버깅 없이 설치할 수 있습니다. QR 코드를 찍고, 처음 한 번 **출처를 알 수 없는 앱 설치**를 허용해 설치한 뒤, 앱을 열어 **근처 기기** 권한을 허용하세요. 도우미 앱은 선택 사항이며, 폰을 돌리거나 접을 때도 커서가 화면 끝을 정확하게 넘나들게 합니다. 릴리스 워크플로가 서명된 앱을 릴리스 자산 `Twinput-Companion.apk`로도 올립니다(QR 코드는 최신 릴리스를 가리킵니다). **폰 도우미 앱 설치…**는 그대로이며 USB 케이블 연결에서만 나타납니다.
 - QR 코드는 QRCoder(MIT)로 그리며, 제3자 소프트웨어 고지에 추가했습니다.
+- 폰 도우미 앱이 페어링된 Twinput 동글을 스스로 찾아 폰의 화면 크기, 회전, 접힘 상태, 기종을 알리고, 바뀔 때마다 다시 알립니다(동글 펌웨어 0.4.1 이상 필요). 개발자 옵션이나 USB 디버깅이 필요 없으며, 처음 실행할 때 **근처 기기** 권한을 묻고 배터리 설정을 안내합니다. 케이블에 맞춰 USB 디버깅을 켜고 끄는 기능은 앱 안의 선택 설정으로 옮겼고 기본은 꺼져 있습니다.
 
 ## [0.11.0] - 2026-12-02
 
