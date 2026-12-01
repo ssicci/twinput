@@ -11,7 +11,7 @@ Source: `firmware/` (ESP-IDF project, target `esp32s3`).
 | Item | Value |
 |---|---|
 | ESP-IDF | v5.5.6 (Bluedroid host, `esp_hid` component) |
-| BLE name | `Twinput-XXXX`: unique per dongle, the last two bytes of its Bluetooth address in hex (firmware 0.2.0+; `Twinput` before) |
+| BLE name | `Twinput` on every dongle (firmware 0.2.0 and 0.2.1 used a unique `Twinput-XXXX`). Only a dongle whose pairing window is open is listed by phones, and pairing ends with the passkey typed on the PC that holds the dongle, so picking another person's dongle simply fails. Apps tell dongles apart by Bluetooth address |
 | Appearance | `0x03C1` (HID keyboard). BLE has no combined keyboard/mouse value; the mouse is announced by the report map |
 | Services | HID (0x1812), Battery (0x180F, always 100 %), Device Information (0x180A) |
 | Pairing | Closed by default: new phones are refused and the dongle is not listed as discoverable; bonded phones keep reconnecting. `P <seconds>` opens pairing; a new phone then pairs with LE Secure Connections and keyboard passkey entry, like a Bluetooth keyboard: the dongle declares KeyboardOnly, the phone shows a 6-digit passkey and the user types it on the PC, which sends `N <digits>`. Just Works is refused (firmware 0.2.1+; 0.2.0 used display-only, which failed on Android; before 0.2.0, Just Works with no window) |

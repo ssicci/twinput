@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define TW_FW_VERSION "0.2.1"
+#define TW_FW_VERSION "0.2.2"
 #define TW_PROTO_VERSION 1
 
 typedef enum {
@@ -21,7 +21,7 @@ tw_ble_state_t ble_state(void);
 const char *ble_state_name(tw_ble_state_t s);
 int ble_bond_count(void);
 void ble_forget_bonds(void);
-// "Twinput-XXXX": unique per dongle (last two bytes of its Bluetooth address).
+// The advertised Bluetooth name ("Twinput", the same on every dongle).
 const char *ble_device_name(void);
 // New phones may pair only while pairing is open (passkey entry, MITM-protected). Bonded phones always reconnect.
 void ble_pairing_open(int seconds);

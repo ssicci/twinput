@@ -13,7 +13,6 @@
 #include "esp_hidd.h"
 #include "esp_hidd_gatts.h"
 #include "esp_log.h"
-#include "esp_mac.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -601,9 +600,7 @@ static void ble_init(void)
     esp_ble_gap_set_security_param(ESP_BLE_SM_SET_INIT_KEY, &init_key, 1);
     esp_ble_gap_set_security_param(ESP_BLE_SM_SET_RSP_KEY, &rsp_key, 1);
 
-    uint8_t mac[6] = {0};
-    esp_read_mac(mac, ESP_MAC_BT);
-    snprintf(s_name, sizeof(s_name), "Twinput-%02X%02X", mac[4], mac[5]);
+    // Every dongle advertises the same name (decided by the user 2026-12-02); apps tell dongles apart by address.
     s_hid_config.device_name = s_name;
     ESP_ERROR_CHECK(esp_ble_gap_set_device_name(s_name));
 
