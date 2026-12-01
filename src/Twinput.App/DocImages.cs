@@ -27,6 +27,7 @@ internal static class DocImages
             GuideImage(Path.Combine(d, "guide-unauthorized.png"), PhoneLinkProblem.Unauthorized, PhoneLinkWarnings.PointerAcceleration);
             UpdateImage(Path.Combine(d, "update-window.png"));
             PairingImage(Path.Combine(d, "pairing.png"));
+            CaptureForm(new CompanionDownloadForm(_ => { }), Path.Combine(d, "companion-download.png"));
             PhoneSlotImage(Path.Combine(d, "phone-position.png"));
         }
     }

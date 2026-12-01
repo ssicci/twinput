@@ -1,41 +1,71 @@
 # Twinput Companion (phone app)
 
-Twinput Companion is a small, optional Android app. It turns **USB debugging on when a USB data connection to a computer appears and off when it goes away**, so banking and brokerage apps, which refuse to run while USB debugging is on, work as soon as the cable is unplugged. Twinput on the PC works without it.
+Twinput Companion is a small, optional Android app. Its main job is to **tell the Twinput dongle the phone's screen size, rotation and fold state**, so the pointer crosses between the PC and the phone at exactly the right edge even after rotating or folding. Without it, Twinput uses the phone model chosen in its settings.
 
-Source: [`android/`](../android). Package name: `io.github.ssicci.phoneedge.companion`.
+It works right after install, with no developer options and no USB debugging: ordinary APIs, the "Nearby devices" permission, a foreground service and the Unrestricted battery setting.
+
+A second, optional feature is only for the USB/adb link: it can turn USB debugging on when a USB data cable to the computer is connected and off when it is unplugged (banking apps refuse to run while USB debugging is on). It is off by default and needs a permission granted over adb.
+
+Source: [`android/`](../android). Application id: `io.github.ssicci.phoneedge.companion` (kept from the PhoneEdge name so installed copies keep updating and keep their permission).
 
 ## How it works
 
-1. A foreground service (`CompanionService`, type `specialUse`) runs all the time and shows one persistent notification with the current state ("USB data connection · USB debugging on").
-   It starts when the app is opened, after boot (`BOOT_COMPLETED`) and after the app is updated (`MY_PACKAGE_REPLACED`).
-2. The service registers, at run time, a receiver for `android.hardware.usb.action.USB_STATE` (sticky, not a public API) and for `ACTION_POWER_CONNECTED` / `ACTION_POWER_DISCONNECTED`. These broadcasts cannot be received by a receiver declared in the manifest, which is why a running service is needed.
-3. **Data connection** = `USB_STATE` extra `connected=true`. This means a USB host (a computer) is talking to the phone over the data lines. A wall charger or a charge-only cable gives power (`EXTRA_PLUGGED != 0`) but `connected=false`, so it does **not** turn USB debugging on. (Measured; see below.)
-4. On a change of the data-connection state the service writes `Settings.Global.ADB_ENABLED` (`1` on connect, `0` on disconnect) and logs it.
+### Dongle link (main feature)
+
+1. A foreground service (`CompanionService`, type `connectedDevice`) runs all the time with one persistent notification ("Connected to the dongle", "Looking for the dongle…", …). It starts when the app is opened, after boot (`BOOT_COMPLETED`) and after the app is updated (`MY_PACKAGE_REPLACED`). It does not run while "Nearby devices" is denied and the USB option is off.
+2. **Finding the dongle**: the phone is already bonded with the dongle as a Bluetooth keyboard/mouse (paired from Twinput's "Pair a new phone"). The app looks only at **bonded** LE devices whose name starts with `Twinput` or that list the companion service UUID. No scanning, so no location or `BLUETOOTH_SCAN` permission. For each candidate it opens a GATT client with `autoConnect=true` on the dongle's existing link; the one that has the companion service `6d3f0001-2a4b-4c8e-9a1f-7e5b3c9d2f10` is used. Bluetooth on/off, new bonds and ACL connections trigger a re-check.
+3. **After every connect** (the dongle forgets everything on disconnect), it reads Info (`6d3f0004`, e.g. `Twinput fw=0.4.1 companion=1`, shown on the screen), writes Model (`6d3f0003`, `Build.MODEL` cut to 20 UTF-8 bytes) and writes Screen (`6d3f0002`, the 8-byte value in [docs/dongle.md](dongle.md#companion-service-phone-app--dongle)). Writes use Write With Response, one at a time, with a 5 s time limit.
+4. **On every change** of size, rotation or fold state, Screen is written again (only if the value changed). Sources:
+   - Size and rotation: `DisplayManager.DisplayListener` on the default display (on a Galaxy Fold the cover and main screens are both display 0). Size is `Display.getRealSize()`, the logical pixels the pointer moves in, already in the current orientation; rotation is `Display.getRotation()`.
+   - Fold: Jetpack WindowManager (`androidx.window:window-java`) on a window context for the default display. `FoldingFeature` FLAT = open (3), HALF_OPENED = half open (2); no folding feature on a phone with a hinge sensor = folded (1, cover screen); otherwise unknown (0). Until the first layout report the value is unknown (0).
+5. On disconnect (or a GATT error) the client is closed and reopened after 2 s with `autoConnect`, so it reconnects whenever the dongle's link comes back, without a time limit. A Service Changed indication (firmware 0.4.1+) makes it discover services again.
+6. If the connected dongle has no companion service (firmware before 0.4.0, or a stale service cache), the app says the dongle needs a firmware update.
+
+### USB link option (optional)
+
+Under **USB link options** on the main screen. Off by default; the switch can only be turned on when `WRITE_SECURE_SETTINGS` has been granted, and without the permission the feature stays quietly off.
+
+1. While on, the service also registers, at run time, a receiver for `android.hardware.usb.action.USB_STATE` (sticky, not a public API) and for `ACTION_POWER_CONNECTED` / `ACTION_POWER_DISCONNECTED`. These broadcasts cannot be received by a receiver declared in the manifest. The service then also uses the `specialUse` type.
+2. **Data connection** = `USB_STATE` extra `connected=true`: a USB host (a computer) is talking to the phone over the data lines. A wall charger or a charge-only cable gives power (`EXTRA_PLUGGED != 0`) but `connected=false`, so it does **not** turn USB debugging on. (Measured; see below.)
+3. On a change of the data-connection state the service writes `Settings.Global.ADB_ENABLED` (`1` on connect, `0` on disconnect) and logs it.
    - "Connected" is acted on at once.
-   - "Disconnected" is acted on after 1 s if the phone is no longer powered (cable pulled), or after 6 s if it is still powered. Changing `adb_enabled` makes the phone re-enumerate on USB, which reports `connected=false` for a moment while the cable stays in; the delay keeps that from being taken as an unplug.
+   - "Disconnected" is acted on after 1 s if the phone is no longer powered (cable pulled), or after 6 s if it is still powered. Changing `adb_enabled` makes the phone re-enumerate on USB, which can report `connected=false` for a moment while the cable stays in; the delay keeps that from being taken as an unplug.
    - The service acts only on **transitions**. If you turn USB debugging off by hand while the cable is in (Quick Settings tile, Settings, or Twinput's own "turn off USB debugging on exit"), it stays off until the next unplug/plug.
-5. The app screen has a switch for this automatic behaviour (default on). Turning it back on applies the current state immediately.
-6. Every state change (connection, USB debugging, who changed it, how long the write took) is kept in an in-app log of the last 20 events, shown on the main screen. A change made by something else (Settings, a computer, Auto Blocker) is logged as such.
-7. A Quick Settings tile "USB debugging" turns it on or off by hand.
+4. Twinput on the PC can turn the option on or off over adb, after granting the permission:
+   `adb shell am broadcast -n io.github.ssicci.phoneedge.companion/.UsbOptionReceiver -a io.github.ssicci.phoneedge.companion.SET_USB_AUTO --ez enabled true`.
+   The receiver requires the sender to hold `WRITE_SECURE_SETTINGS`, which the adb shell has and ordinary apps cannot get.
+5. A Quick Settings tile "USB debugging" turns it on or off by hand (unavailable without the permission).
 
 Developer options as a whole (`development_settings_enabled`) are not touched. `SecureToggle` wraps one `Settings.Global` on/off key, so it can be added as a second instance later if banking apps turn out to check it.
+
+Every state change (dongle connected or lost, model sent, USB connection, USB debugging and who changed it) is kept in an in-app log of the last 20 events, shown on the main screen.
+
+### Main screen
+
+- **Dongle**: Connected (with the dongle's Info string) / Looking for the dongle / No paired dongle (with the pairing steps: Twinput tray menu "Pair a new phone", then the phone's Bluetooth settings, tap "Twinput", type the 6-digit number into Twinput on the PC; plus a button to Bluetooth settings) / Bluetooth off / Nearby devices permission needed / dongle needs a firmware update.
+- **Screen reported**: width × height, rotation and fold state as last computed.
+- **Setup**: "Nearby devices" (asked on first launch together with notifications; once Android stops showing the dialog the button opens the app's settings) and battery Unrestricted (button to the system dialog).
+- **USB link options**: a separate screen with the switch, the grant command, USB and USB debugging state and the Auto Blocker reminder.
 
 ## Permissions and why
 
 | Permission | Why |
 |---|---|
-| `WRITE_SECURE_SETTINGS` | To write `Settings.Global.ADB_ENABLED`. It cannot be requested in the app; it has the `development` protection flag, so it is granted once over adb: `adb shell pm grant io.github.ssicci.phoneedge.companion android.permission.WRITE_SECURE_SETTINGS`. The grant survives app updates and reboots, and is lost on uninstall. |
-| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE` | The always-on service that receives the USB broadcasts. None of the fixed foreground service types fits, so `specialUse` with a written reason (`PROPERTY_SPECIAL_USE_FGS_SUBTYPE`) is used. |
-| `RECEIVE_BOOT_COMPLETED` | Start the service after a reboot. Android 15+ still allows a `specialUse` service to start from `BOOT_COMPLETED`. |
+| `BLUETOOTH_CONNECT` ("Nearby devices") | List bonded devices and open a GATT client to the dongle. Asked on first launch. No `BLUETOOTH_SCAN`: the app never scans. |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE` | The always-on service that keeps the GATT link to the dongle. |
+| `FOREGROUND_SERVICE_SPECIAL_USE` | Only while the USB link option is on (receiving the USB broadcasts); none of the fixed types fits, so `specialUse` with a written reason (`PROPERTY_SPECIAL_USE_FGS_SUBTYPE`). |
+| `RECEIVE_BOOT_COMPLETED` | Start the service after a reboot. Android 15+ still allows `connectedDevice` and `specialUse` services to start from `BOOT_COMPLETED`. |
 | `POST_NOTIFICATIONS` | Show the status notification (asked on first launch; the service runs without it). |
-| `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | The "Open battery setting" button opens the system's one-tap "Unrestricted" dialog. |
+| `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | The battery button opens the system's one-tap "Unrestricted" dialog. Lint warns that Play policy limits this permission; for the Play Store the button can open the app's battery settings instead. |
+| `WRITE_SECURE_SETTINGS` | USB link option only: write `Settings.Global.ADB_ENABLED`. It cannot be requested in the app; it has the `development` protection flag, so it is granted once over adb: `adb shell pm grant io.github.ssicci.phoneedge.companion android.permission.WRITE_SECURE_SETTINGS`. The grant survives app updates and reboots, and is lost on uninstall. |
 
-The app has no internet permission and no dependencies beyond the Android framework and the Kotlin standard library.
+The app has no internet permission. Dependencies: the Android framework, the Kotlin standard library and Jetpack WindowManager (`androidx.window:window-java` 1.5.1, plus `androidx.core` 1.8.0, which it already brings).
 
 ## Security model
 
-- **Other computers are stopped by adb's own authorization.** Plugging the phone into an unknown computer turns USB debugging on, but that computer only sees `unauthorized` until someone taps "Allow" on the phone's RSA key prompt. Only computers already marked "Always allow from this computer" get adb access. Revoking USB debugging authorizations in Developer options removes them all.
-- **Public USB charging ports.** A port that is only a charger (no data lines, or a wall adapter) gives `connected=false`, so USB debugging stays off. A port with a computer behind it (for example a hostile kiosk) does turn USB debugging on, and it is then protected only by the authorization prompt above: do not tap "Allow" on a prompt you do not expect. If you do not want even that, turn the automatic switch off, or use a charge-only cable.
+- **Dongle**: all companion characteristics require an encrypted link, so only a phone bonded with the dongle (passkey pairing, see docs/dongle.md) can write them. The app only writes screen geometry and the model name; it never reads input or sends keys.
+- **USB link option, other computers**: stopped by adb's own authorization. Plugging the phone into an unknown computer turns USB debugging on, but that computer only sees `unauthorized` until someone taps "Allow" on the phone's RSA key prompt. Only computers already marked "Always allow from this computer" get adb access. Revoking USB debugging authorizations in Developer options removes them all.
+- **USB link option, public USB charging ports**: a port that is only a charger (no data lines, or a wall adapter) gives `connected=false`, so USB debugging stays off. A port with a computer behind it (for example a hostile kiosk) does turn USB debugging on, and it is then protected only by the authorization prompt above: do not tap "Allow" on a prompt you do not expect. If you do not want even that, leave the option off, or use a charge-only cable.
 - `adb_enabled=1` can be refused by a device policy that forbids debugging; the app logs the failure and does nothing else.
 - The app never turns USB debugging on while unplugged, so banking apps see it off whenever the phone is not on a data cable.
 
@@ -43,7 +73,7 @@ The app has no internet permission and no dependencies beyond the Android framew
 
 - **Battery: Unrestricted.** Settings > Apps > Twinput Companion > Battery > Unrestricted (the app shows the state and a button). Unrestricted apps are also kept out of "Sleeping apps"; make sure the app is not in "Sleeping apps" / "Deep sleeping apps" (Settings > Battery > Background usage limits).
   Over adb the same allow list can be set with `adb shell cmd deviceidle whitelist +io.github.ssicci.phoneedge.companion`.
-- **Auto Blocker** (Settings > Security and privacy > Auto Blocker) can turn USB debugging off by itself (it keeps `rampart_snapshot_adb_enabled`). Keep it off. Its switch is stored in `Settings.Secure` `rampart_main_switch_enabled`, but an app targeting API 31+ gets nothing back for that non-public key (measured on the reference phone), so the app cannot detect it and shows a reminder instead.
+- **Auto Blocker** (Settings > Security and privacy > Auto Blocker) can turn USB debugging off by itself (it keeps `rampart_snapshot_adb_enabled`); it matters only for the USB link option. Its switch is stored in `Settings.Secure` `rampart_main_switch_enabled`, but an app targeting API 31+ gets nothing back for that non-public key (measured on the reference phone), so the app cannot detect it and shows a reminder instead.
 - **Notification**: the status notification can be collapsed or its channel silenced; do not turn notifications for the app off entirely if you want to see the state.
 
 ## Build
@@ -66,9 +96,10 @@ cd android
 # local.properties (not committed): sdk.dir=C:/Users/<you>/AppData/Local/Android/Sdk  (or set ANDROID_HOME)
 .\gradlew.bat assembleDebug
 # -> android\app\build\outputs\apk\debug\app-debug.apk
+.\gradlew.bat testDebugUnitTest   # JVM unit tests: Screen/Model byte encoding, fold mapping, dongle candidates
 ```
 
-- `minSdk 31` (Android 12): the app relies on behaviour that is uniform from Android 12 on (foreground-service start rules and the boot exemption, mandatory `PendingIntent` mutability flags, `registerReceiver` flags), which keeps the code free of version branches. Phones older than Android 12 no longer get Samsung security updates and are not a target.
+- `minSdk 31` (Android 12): "Nearby devices" (`BLUETOOTH_CONNECT`) replaces the location-based Bluetooth permissions from Android 12 on, and foreground-service start rules, the boot exemption and mandatory `PendingIntent` mutability flags are uniform from there. The few calls that differ on Android 12-13 (receiver flags, the notification permission, foreground service types) are in `Compat` and `CompanionService`. Phones older than Android 12 no longer get Samsung security updates and are not a target.
 - `targetSdk 37` / `compileSdk 37`: the current stable API level (the reference phone reports API 37).
 - `gradle.properties` sets `android.overridePathCheck=true` because AGP refuses to build under a path with non-ASCII characters on Windows by default; the build works there.
 
@@ -106,7 +137,7 @@ If any is missing, or the file does not exist, `assembleRelease` stops at once w
 ```powershell
 cd android
 .\gradlew.bat assembleRelease
-# -> android\app\build\outputs\apk\release\app-release.apk (minified, about 60 KB)
+# -> android\app\build\outputs\apk\release\app-release.apk (minified, about 260 KB)
 ```
 
 Check a release APK before shipping or installing it:
@@ -128,6 +159,12 @@ Then publish the new fingerprint here and in the release notes, and replace the 
 Debug builds are signed with each PC's own debug key, so a debug APK cannot be replaced by a release APK (or one from another PC) without the same uninstall → install → grant steps.
 
 ## Measured results
+
+### Dongle link
+
+Not measured on a phone yet (2026-12-02): the dongle was on another PC and the phone was not connected over adb. Only the JVM unit tests (byte encoding against the docs/dongle.md example, fold mapping, candidate selection) and the builds have run. To check on a phone: the notification should read "Connected to the dongle", the main screen should show the dongle's Info string and the reported screen, and the dongle's serial log should show the Screen value change when the phone is rotated or folded. Also unverified: that a window context of type `TYPE_APPLICATION_OVERLAY` can be created without the overlay permission on One UI (if not, the fold state is reported as unknown) and that One UI delivers `FoldingFeature` to a window context.
+
+### USB link option
 
 2026-11-25, Galaxy Z Fold7 (SM-F966N, device reports Android 17 / API 37), debug build, battery set to Unrestricted, screen off with the app in the background, PC already "always allowed". Phone times are from the app's logcat, PC times from polling `adb devices` every 200 ms; the two clocks agreed within about 0.1 s.
 

@@ -62,6 +62,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             signingConfig = signingConfigs.getByName("release")
         }
@@ -77,7 +78,15 @@ android {
     }
 }
 
-val checkReleaseSigning by tasks.registering {
+dependencies {
+    // Fold state (FoldingFeature) from Jetpack WindowManager, callback API without coroutines code.
+    implementation("androidx.window:window-java:1.5.1")
+    // Its listener type (androidx.core.util.Consumer); the same version window-java already brings.
+    implementation("androidx.core:core:1.8.0")
+    testImplementation("junit:junit:4.13.2")
+}
+
+val checkReleaseSigning = tasks.register("checkReleaseSigning") {
     val problem = signingProblem
     doLast {
         if (problem != null) throw GradleException("$problem (see docs/companion.md, \"Release signing\").")

@@ -1,35 +1,60 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Twinput 도우미</string>
-    <string name="intro">컴퓨터와 USB 데이터 케이블로 연결되면 USB 디버깅을 켜고, 케이블을 뽑으면 끕니다. 케이블을 뺀 상태에서는 은행 앱을 쓸 수 있습니다.</string>
-    <string name="auto_switch">USB 디버깅 자동으로 켜고 끄기</string>
+    <string name="intro">이 폰의 화면 크기·회전·접힘 상태를 Twinput 동글에 알려 줍니다. 마우스 포인터가 PC와 폰 사이를 정확한 가장자리에서 넘어갑니다.</string>
+    <string name="section_dongle">동글</string>
+    <string name="section_setup">설정</string>
     <string name="section_status">상태</string>
     <string name="section_log">최근 기록</string>
     <string name="log_empty">아직 기록이 없습니다.</string>
 
+    <string name="dongle_connected">동글에 연결됨</string>
+    <string name="dongle_searching">동글 찾는 중…</string>
+    <string name="dongle_searching_help">이 폰은 Twinput 동글과 페어링되어 있습니다. 동글이 켜진 PC에 꽂혀 있고 Twinput이 실행 중이면 연결됩니다.</string>
+    <string name="dongle_not_paired">페어링된 동글 없음</string>
+    <string name="dongle_not_paired_help">PC의 Twinput 트레이 메뉴에서 \'새 폰 페어링\'을 고르세요. 그다음 이 폰의 블루투스 설정에서 \'Twinput\'을 누르고, 폰에 뜬 6자리 숫자를 PC의 Twinput에 입력하세요.</string>
+    <string name="dongle_bt_off">블루투스 꺼짐</string>
+    <string name="dongle_bt_off_help">동글을 쓰려면 블루투스를 켜세요.</string>
+    <string name="dongle_permission">근처 기기 권한 필요</string>
+    <string name="dongle_permission_help">페어링된 동글과 통신하려면 \'근처 기기\' 권한이 필요합니다. 다른 기기를 검색하거나 연결하지는 않습니다.</string>
+    <string name="dongle_no_service">연결됨, 동글 펌웨어 업데이트 필요</string>
+    <string name="dongle_no_service_help">동글에 도우미 서비스가 없습니다(펌웨어 0.4.0 이상 필요). PC의 Twinput에서 동글을 업데이트하세요. 이미 최신이면 블루투스를 껐다 켜 보세요.</string>
+    <string name="bluetooth_button">블루투스 설정 열기</string>
+
+    <string name="screen_value">알린 화면: %1$d × %2$d, 회전 %3$d°, %4$s</string>
+    <string name="screen_unknown">화면: 아직 모름</string>
+    <string name="fold_folded">접힘</string>
+    <string name="fold_half">반쯤 펼침</string>
+    <string name="fold_open">펼침</string>
+    <string name="fold_unknown">접힘 상태 모름</string>
+
+    <string name="nearby_ok">근처 기기 권한: 허용됨</string>
+    <string name="nearby_missing">근처 기기 권한: 허용 안 됨</string>
+    <string name="nearby_button">허용</string>
+    <string name="battery_ok">배터리 사용량: 제한 없음</string>
+    <string name="battery_restricted">배터리 사용량: 제한됨. 폰이 이 앱을 백그라운드에서 멈출 수 있습니다. \'제한 없음\'으로 바꾸세요.</string>
+    <string name="battery_button">배터리 설정 열기</string>
+    <string name="usb_options_button">USB 연결 옵션</string>
+
+    <string name="usb_options_title">USB 연결 옵션</string>
+    <string name="usb_intro">동글 대신 USB 케이블로 Twinput을 쓸 때만 필요합니다. 컴퓨터와 USB 데이터 케이블로 연결되면 USB 디버깅을 켜고, 케이블을 뽑으면 끕니다. 케이블을 뺀 상태에서는 은행 앱을 쓸 수 있습니다. PC의 Twinput이 USB로 주는 권한이 필요합니다.</string>
+    <string name="auto_switch">케이블에 맞춰 USB 디버깅 켜고 끄기</string>
     <string name="usb_data">USB 데이터 연결됨</string>
     <string name="usb_power_only">충전만 됨 (USB 데이터 없음)</string>
     <string name="usb_none">연결 안 됨</string>
     <string name="adb_on">USB 디버깅 켜짐</string>
     <string name="adb_off">USB 디버깅 꺼짐</string>
     <string name="adb_unknown">USB 디버깅 상태 알 수 없음</string>
-
     <string name="permission_ok">USB 디버깅 변경 권한: 있음</string>
     <string name="permission_missing">USB 디버깅 변경 권한: 없음</string>
-    <string name="grant_help">USB 디버깅을 켠 채로 폰을 컴퓨터에 연결한 뒤, 컴퓨터의 Twinput에서 한 번 권한을 주거나 다음 명령을 실행하세요:</string>
+    <string name="grant_help">PC의 Twinput이 USB 연결을 설정할 때 이 권한을 줍니다. 직접 주려면 USB 디버깅을 켜고 연결한 뒤 다음 명령을 실행하세요:</string>
     <string name="grant_command">adb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS</string>
-
-    <string name="battery_ok">배터리 사용량: 제한 없음</string>
-    <string name="battery_restricted">배터리 사용량: 제한됨. 폰이 이 앱을 백그라운드에서 멈출 수 있습니다. \'제한 없음\'으로 바꾸세요.</string>
-    <string name="battery_button">배터리 설정 열기</string>
-
     <string name="auto_blocker_on">자동 차단(Auto Blocker)이 켜져 있습니다. 자동 차단이 USB 디버깅을 스스로 끌 수 있어 자동 전환이 동작하지 않을 수 있습니다. 설정 &gt; 보안 및 개인정보 보호 &gt; 자동 차단에서 끄세요.</string>
     <string name="auto_blocker_off">자동 차단(Auto Blocker): 꺼짐</string>
-    <string name="auto_blocker_unknown">삼성 폰의 자동 차단(설정 &gt; 보안 및 개인정보 보호)은 USB 디버깅을 스스로 끌 수 있습니다. 이 앱을 쓰는 동안에는 꺼 두세요.</string>
+    <string name="auto_blocker_unknown">삼성 폰의 자동 차단(설정 &gt; 보안 및 개인정보 보호)은 USB 디버깅을 스스로 끌 수 있습니다. 이 옵션을 쓰는 동안에는 꺼 두세요.</string>
 
     <string name="channel_name">상태</string>
-    <string name="notif_no_permission">권한이 없습니다. 앱을 열어 설정하세요.</string>
-    <string name="notif_auto_off">자동 전환 꺼짐</string>
+    <string name="notif_usb_option">USB 연결 옵션 켜짐 · %1$s</string>
 
     <string name="tile_label">USB 디버깅</string>
     <string name="state_on">켜짐</string>
@@ -43,6 +68,9 @@
     <string name="log_usb_connected">USB 데이터 연결됨</string>
     <string name="log_usb_disconnected">USB 데이터 연결 끊김</string>
     <string name="log_service_started">서비스 시작</string>
-    <string name="log_auto_on">자동 전환 켬</string>
-    <string name="log_auto_off">자동 전환 끔</string>
+    <string name="log_auto_on">USB 연결 옵션 켬</string>
+    <string name="log_auto_off">USB 연결 옵션 끔</string>
+    <string name="log_dongle_connected">동글 %1$s에 연결됨</string>
+    <string name="log_dongle_disconnected">동글 %1$s 연결 끊김</string>
+    <string name="log_model_sent">기종 전송: %1$s</string>
 </resources>

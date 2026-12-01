@@ -29,6 +29,7 @@ internal sealed class TrayApp : ApplicationContext
     private PhoneSlotForm? _slotForm;
     private PairingForm? _pairingForm;
     private CustomSizeForm? _customSizeForm;
+    private CompanionDownloadForm? _companionDownloadForm;
     private List<MonitorInfo> _monitors = new();
     private string _layoutKey = "";
     private readonly HashSet<string> _guidedKeys = new();
@@ -83,7 +84,8 @@ internal sealed class TrayApp : ApplicationContext
             () => ShowPairing(),
             () => _ = ForgetPairedPhonesAsync(),
             () => settings.PhoneModelId,
-            id => ChoosePhoneModel(id));
+            id => ChoosePhoneModel(id),
+            () => ShowCompanionDownload());
         // 언어가 바뀌면 메뉴, 툴팁, 열려 있는 창이 바로 바뀐다.
         L.Changed += () =>
         {
@@ -93,6 +95,7 @@ internal sealed class TrayApp : ApplicationContext
             _guide?.ApplyLanguage();
             _pairingForm?.ApplyLanguage();
             _customSizeForm?.ApplyLanguage();
+            _companionDownloadForm?.ApplyLanguage();
             _slotForm?.ApplyLanguage();
             _updates.ApplyLanguage();
         };
@@ -184,6 +187,19 @@ internal sealed class TrayApp : ApplicationContext
         Logger.Info("동글의 페어링 모두 지우기: " + (ok ? "완료" : "실패"));
         _trayMenu?.RefreshAutostart();
         MessageBox.Show(L.T(ok ? "Forget_Done" : "Forget_Failed"), "Twinput", MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+    }
+
+    /// <summary>"폰 도우미 앱 받기…": 다운로드 주소의 QR 코드 창을 연다. 이미 열려 있으면 앞으로 가져온다.</summary>
+    private void ShowCompanionDownload()
+    {
+        if (_companionDownloadForm is { IsDisposed: false }) { _companionDownloadForm.Activate(); return; }
+        var form = new CompanionDownloadForm();
+        _companionDownloadForm = form;
+        form.FormClosed += (_, _) => _companionDownloadForm = null;
+        form.Show();
+        form.TopMost = true;   // 트레이 앱이라 포커스를 못 얻을 수 있으므로 잠깐 위로 올린다
+        form.BeginInvoke(() => { if (!form.IsDisposed) form.TopMost = false; });
+        form.Activate();
     }
 
     /// <summary>폰 기종을 고른다 (null: 선택 안 함, "custom": 직접 입력 창). 값은 저장하고 링크에 바로 넣는다.</summary>

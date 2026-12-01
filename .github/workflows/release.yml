@@ -142,3 +142,14 @@ jobs:
         run: |
           vpk upload github --repoUrl "${{ github.server_url }}/${{ github.repository }}" --token "${{ secrets.GITHUB_TOKEN }}" `
             --channel ${{ env.CHANNEL }} --outputDir Releases --publish --releaseName "Twinput v$env:VERSION" --tag "v$env:VERSION"
+
+      # 서명된 도우미 APK 를 릴리스의 별도 자산으로도 올린다 (동글만 쓰는 사용자가 폰으로 직접 받는다).
+      # 앱의 QR 코드 주소(Core/CompanionDownload.cs)가 이 이름을 가리킨다. 설치 폴더의 tools/companion.apk 는 USB 설치 메뉴용으로 그대로 둔다.
+      - name: 도우미 앱을 릴리스 자산으로 올리기
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          Copy-Item publish/tools/companion.apk Twinput-Companion.apk
+          gh release upload "v$env:VERSION" Twinput-Companion.apk --clobber --repo "${{ github.repository }}"
+          if ($LASTEXITCODE -ne 0) { throw '도우미 앱 업로드 실패' }

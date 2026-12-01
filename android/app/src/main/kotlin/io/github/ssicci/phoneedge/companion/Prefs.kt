@@ -9,7 +9,7 @@ import java.util.Locale
 /** Settings and the recent-event log, kept in one SharedPreferences file. */
 object Prefs {
     private const val FILE = "companion"
-    private const val KEY_AUTO = "auto_enabled"
+    private const val KEY_USB_AUTO = "usb_auto"
     const val KEY_LOG = "event_log"
     private const val LOG_SIZE = 20
     private const val SEP = "\u001e"
@@ -17,10 +17,11 @@ object Prefs {
     fun of(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    fun isAutoEnabled(context: Context): Boolean = of(context).getBoolean(KEY_AUTO, true)
+    /** USB link option: switch USB debugging with the cable. Off by default. */
+    fun isUsbAutoEnabled(context: Context): Boolean = of(context).getBoolean(KEY_USB_AUTO, false)
 
-    fun setAutoEnabled(context: Context, on: Boolean) {
-        of(context).edit().putBoolean(KEY_AUTO, on).apply()
+    fun setUsbAutoEnabled(context: Context, on: Boolean) {
+        of(context).edit().putBoolean(KEY_USB_AUTO, on).apply()
     }
 
     /** Adds one line to the in-app log (newest first, at most [LOG_SIZE] lines). */
@@ -29,7 +30,7 @@ object Prefs {
         val stamp = SimpleDateFormat("MM-dd HH:mm:ss", Locale.ROOT).format(Date())
         val lines = (listOf("$stamp  $message") + logLines(context)).take(LOG_SIZE)
         of(context).edit().putString(KEY_LOG, lines.joinToString(SEP)).apply()
-        android.util.Log.i("PhoneEdgeCompanion", message)
+        android.util.Log.i("TwinputCompanion", message)
     }
 
     fun logLines(context: Context): List<String> =

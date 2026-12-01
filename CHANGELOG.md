@@ -8,10 +8,18 @@ Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `-
 ### Fixed
 - The log could silently disappear while another program (for example a log viewer such as tail) had `twinput.log` open: Twinput waited about 10 seconds to open it and, if the fallback file could not be opened either, dropped every line. Now it moves on after a moment to `twinput-<pid>.log` in the same folder (or in TEMP), says why on the first line of that file, never drops lines (they are kept in memory until a file can be opened), and goes back to `twinput.log` once it is free. The log is also opened so that read-only watchers can keep reading while Twinput writes.
 
+### Added
+- **Get phone helper app…** (tray menu, always shown): a window with a QR code and the download address (with a **Copy** button) for the phone helper app, so people who only use the dongle can install it without a USB cable or USB debugging. Scan the QR code, allow **Install unknown apps** the first time, install, then open the app and allow **Nearby devices**. The helper app is optional; it makes the cursor cross the screen edge exactly when the phone is rotated or folded. The release workflow now also uploads the signed app as the release asset `Twinput-Companion.apk` (the QR code points to the latest release). **Install phone helper app…** is unchanged and still appears only with the USB cable connection.
+- QR codes are drawn with QRCoder (MIT), listed in the third-party notices.
+
 ---
 
 ### 수정
 - 다른 프로그램(예: tail 같은 로그 보기 프로그램)이 `twinput.log`를 열어 두고 있으면 로그가 조용히 사라질 수 있었습니다. Twinput이 약 10초 동안 열기를 기다리다가 대체 파일도 열지 못하면 모든 줄을 버렸습니다. 이제는 잠깐 시도한 뒤 같은 폴더(또는 TEMP)의 `twinput-<pid>.log`에 쓰고, 그 파일 첫 줄에 이유를 남기며, 줄을 버리지 않고(파일을 열 수 있을 때까지 메모리에 보관), `twinput.log`가 풀리면 다시 그쪽으로 돌아갑니다. 읽기 전용 감시 프로그램이 읽는 중에도 Twinput이 쓸 수 있게 파일을 엽니다.
+
+### 추가
+- **폰 도우미 앱 받기…**(트레이 메뉴, 항상 표시): 폰 도우미 앱의 QR 코드와 다운로드 주소(**복사** 버튼 포함)를 보여 주는 창이 생겼습니다. 동글만 쓰는 사용자도 USB 케이블이나 USB 디버깅 없이 설치할 수 있습니다. QR 코드를 찍고, 처음 한 번 **출처를 알 수 없는 앱 설치**를 허용해 설치한 뒤, 앱을 열어 **근처 기기** 권한을 허용하세요. 도우미 앱은 선택 사항이며, 폰을 돌리거나 접을 때도 커서가 화면 끝을 정확하게 넘나들게 합니다. 릴리스 워크플로가 서명된 앱을 릴리스 자산 `Twinput-Companion.apk`로도 올립니다(QR 코드는 최신 릴리스를 가리킵니다). **폰 도우미 앱 설치…**는 그대로이며 USB 케이블 연결에서만 나타납니다.
+- QR 코드는 QRCoder(MIT)로 그리며, 제3자 소프트웨어 고지에 추가했습니다.
 
 ## [0.11.0] - 2026-12-02
 

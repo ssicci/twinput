@@ -22,48 +22,44 @@
             android:layout_marginTop="6dp"
             android:text="@string/intro" />
 
-        <Switch
-            android:id="@+id/auto_switch"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:minHeight="48dp"
-            android:text="@string/auto_switch"
+        <TextView
+            style="@style/Section"
+            android:text="@string/section_dongle" />
+
+        <TextView
+            android:id="@+id/dongle_text"
+            style="@style/Row"
             android:textAppearance="@android:style/TextAppearance.DeviceDefault.Medium" />
 
         <TextView
+            android:id="@+id/dongle_help"
+            style="@style/Row" />
+
+        <Button
+            android:id="@+id/dongle_button"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/bluetooth_button"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/screen_text"
+            style="@style/Row" />
+
+        <TextView
             style="@style/Section"
-            android:text="@string/section_status" />
-
-        <TextView
-            android:id="@+id/usb_text"
-            style="@style/Row" />
-
-        <TextView
-            android:id="@+id/adb_text"
-            style="@style/Row" />
+            android:text="@string/section_setup" />
 
         <TextView
             android:id="@+id/permission_text"
             style="@style/Row" />
 
-        <LinearLayout
-            android:id="@+id/grant_help"
-            android:layout_width="match_parent"
+        <Button
+            android:id="@+id/permission_button"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:visibility="gone">
-
-            <TextView
-                style="@style/Row"
-                android:text="@string/grant_help" />
-
-            <TextView
-                android:id="@+id/grant_command"
-                style="@style/Row"
-                android:fontFamily="monospace"
-                android:textIsSelectable="true" />
-        </LinearLayout>
+            android:text="@string/nearby_button"
+            android:visibility="gone" />
 
         <TextView
             android:id="@+id/battery_text"
@@ -76,9 +72,13 @@
             android:text="@string/battery_button"
             android:visibility="gone" />
 
-        <TextView
-            android:id="@+id/auto_blocker_text"
-            style="@style/Row" />
+        <Button
+            android:id="@+id/usb_options_button"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/usb_options_button" />
 
         <TextView
             style="@style/Section"

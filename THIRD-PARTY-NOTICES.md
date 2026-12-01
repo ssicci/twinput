@@ -24,6 +24,14 @@ Used for installation and automatic updates.
 - Source: https://github.com/velopack/velopack
 - License: MIT
 
+## QRCoder (MIT License)
+
+Used to draw the QR code that lets you download the phone helper app (**Get phone helper app…**).
+
+- Copyright: Copyright (c) 2013-2025 Raffael Herrmann, Copyright (c) 2024-2025 Shane Krueger
+- Source: https://github.com/codebude/QRCoder
+- License: MIT
+
 ## .NET runtime (MIT License)
 
 The .NET 8 runtime is included (self-contained), so .NET does not have to be installed on the PC. The `System.IO.Ports` package (serial port access for the dongle) comes from the same repository under the same license.

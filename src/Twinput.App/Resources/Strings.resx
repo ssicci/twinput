@@ -203,4 +203,14 @@ Continue?</value></data>
   <data name="Pairing_Confirm" xml:space="preserve"><value>Confirm</value></data>
   <data name="Pairing_Submitting" xml:space="preserve"><value>Checking the number…</value></data>
   <data name="Pairing_PasskeyRejected" xml:space="preserve"><value>That number was not accepted. Check the 6-digit number shown on the phone and enter it again.</value></data>
+  <data name="Menu_CompanionDownload" xml:space="preserve"><value>Get phone helper app…</value></data>
+  <data name="CompanionDl_Title" xml:space="preserve"><value>Get the phone helper app</value></data>
+  <data name="CompanionDl_Intro" xml:space="preserve"><value>Point the phone's camera at the QR code to download the Twinput Companion app, or type the address into the phone's browser.</value></data>
+  <data name="CompanionDl_Copy" xml:space="preserve"><value>Copy</value></data>
+  <data name="CompanionDl_Copied" xml:space="preserve"><value>Copied.</value></data>
+  <data name="CompanionDl_CopyFailed" xml:space="preserve"><value>Could not copy.</value></data>
+  <data name="CompanionDl_Steps" xml:space="preserve"><value>1. Scan the QR code with the phone's camera and open the link to download the app.
+2. The first time, Android asks you to allow installing apps from this source ("Install unknown apps"): allow it for the browser or camera app you used, then install.
+3. Open Twinput Companion and allow the "Nearby devices" permission.</value></data>
+  <data name="CompanionDl_Optional" xml:space="preserve"><value>The helper app is optional. Install it for exact cursor crossing when you rotate or fold the phone.</value></data>
 </root>
