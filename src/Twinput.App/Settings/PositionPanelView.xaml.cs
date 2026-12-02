@@ -100,6 +100,10 @@ public partial class PositionPanelView : System.Windows.Controls.UserControl
             canvas.ForeColor = System.Drawing.Color.FromArgb(fg.Color.R, fg.Color.G, fg.Color.B);
             // 글자가 밝으면 어두운 테마: 폰 사각형도 밝은 색으로
             canvas.PhoneColor = canvas.ForeColor.GetBrightness() > 0.5f ? System.Drawing.Color.FromArgb(186, 196, 214) : System.Drawing.Color.FromArgb(43, 51, 64);
+            bool darkTheme = canvas.ForeColor.GetBrightness() > 0.5f;
+            canvas.MonitorFill = darkTheme ? System.Drawing.Color.FromArgb(58, 64, 74) : System.Drawing.Color.FromArgb(234, 241, 251);
+            canvas.MonitorBorder = darkTheme ? System.Drawing.Color.FromArgb(120, 130, 146) : System.Drawing.Color.FromArgb(138, 148, 163);
+            canvas.NumberColor = darkTheme ? System.Drawing.Color.FromArgb(200, 208, 220) : System.Drawing.Color.FromArgb(89, 99, 110);
         }
     }
 }

@@ -63,8 +63,7 @@ public sealed class SettingsViewModelTests : IDisposable
     [InlineData("custom-size", SettingsPageId.Phone)]        // 기종 직접 입력 창
     [InlineData("phone-position", SettingsPageId.Phone)]     // 폰 위치 창
     [InlineData("keep-screen", SettingsPageId.Phone)]        // 연결된 동안 화면 켜짐 유지
-    [InlineData("dongle-firmware-version", SettingsPageId.Dongle)]   // 동글 펌웨어 항목(현재 버전)
-    [InlineData("dongle-firmware-update", SettingsPageId.Dongle)]    // 펌웨어 업데이트 진행 창
+    [InlineData("dongle-firmware", SettingsPageId.Dongle)]   // 동글 펌웨어 카드(버전·업데이트)
     [InlineData("forget-pairings", SettingsPageId.Dongle)]   // 동글의 페어링 모두 지우기
     [InlineData("companion-qr", SettingsPageId.Companion)]   // 폰 도우미 앱 받기 창
     [InlineData("companion-usb-install", SettingsPageId.Companion)]  // 폰 도우미 앱 설치(USB)
@@ -318,23 +317,23 @@ public sealed class SettingsViewModelTests : IDisposable
     // ---- 동글 ----
 
     [Fact]
-    public void FirmwareCardsShowTheVersionAndOnlyOfferTheUpdateWhenThereIsOne()
+    public void FirmwareCardShowsTheVersionAndOnlyOffersTheUpdateWhenThereIsOne()
     {
         var (_, none) = Make();
-        Assert.False(none.Card("dongle-firmware-version").Visible);     // 동글이 없으면 "동글 없음" 카드
+        Assert.False(none.Card("dongle-firmware").Visible);     // 동글이 없으면 "동글 없음" 카드
         Assert.True(none.Card("dongle-none").Visible);
-        Assert.False(none.Card("dongle-firmware-update").Visible);
 
         var (_, current) = Make(l => l.SetFirmware(new DongleFirmware("0.3.0", "0.3.0", false, false)));
-        Assert.True(current.Card("dongle-firmware-version").Visible);
-        Assert.Equal("0.3.0", Card<InfoCardVm>(current, "dongle-firmware-version").Value);
-        Assert.Equal("Up to date", current.Card("dongle-firmware-version").Description);
-        Assert.False(current.Card("dongle-firmware-update").Visible);
+        Assert.True(current.Card("dongle-firmware").Visible);
+        Assert.Equal("0.3.0", Card<FirmwareCardVm>(current, "dongle-firmware").Value);
+        Assert.Contains("0.3.0", current.Card("dongle-firmware").Description);
+        Assert.False(Card<FirmwareCardVm>(current, "dongle-firmware").Panel.HasMessage);   // 업데이트가 없으면 펼쳐지지 않는다
 
         var (_, update) = Make(l => l.SetFirmware(new DongleFirmware("0.2.1", "0.3.0", true, false)));
-        Assert.Equal("0.2.1", Card<InfoCardVm>(update, "dongle-firmware-version").Value);
-        Assert.Contains("0.3.0", update.Card("dongle-firmware-version").Description);
-        Assert.True(update.Card("dongle-firmware-update").Visible);
+        Assert.Equal("0.2.1", Card<FirmwareCardVm>(update, "dongle-firmware").Value);
+        Assert.Contains("0.3.0", update.Card("dongle-firmware").Description);
+        Assert.True(Card<FirmwareCardVm>(update, "dongle-firmware").Panel.HasMessage);
+        Assert.True(Card<FirmwareCardVm>(update, "dongle-firmware").Panel.ShowStart);
     }
 
     [Fact]
@@ -519,12 +518,12 @@ public sealed class SettingsViewModelTests : IDisposable
     public void LinkEventsRefreshTheCardsAndDisposeStopsListening()
     {
         var (host, vm) = Make();
-        Assert.False(vm.Card("dongle-firmware-update").Visible);
+        Assert.False(vm.Card("dongle-firmware").Visible);
         host.FakeLink.SetFirmware(new DongleFirmware("0.2.1", "0.3.0", true, false));   // 이벤트가 오면 바로 다시 읽는다
-        Assert.True(vm.Card("dongle-firmware-update").Visible);
+        Assert.True(vm.Card("dongle-firmware").Visible);
         vm.Dispose();
         host.FakeLink.SetFirmware(null);
-        Assert.True(vm.Card("dongle-firmware-update").Visible);                            // 해제한 뒤에는 더 읽지 않는다
+        Assert.True(vm.Card("dongle-firmware").Visible);                                   // 해제한 뒤에는 더 읽지 않는다
     }
 
     // ---- 페어링 (예전 페어링 창의 흐름) ----
@@ -710,7 +709,7 @@ public sealed class SettingsViewModelTests : IDisposable
         var (_, vm) = Make(l => l.SetFirmware(new DongleFirmware("0.2.1", "0.3.0", true, false)));
         var f = vm.Firmware;
         Assert.Equal(FirmwareStage.Intro, f.Stage);
-        Assert.Contains("about a minute", f.Message);
+        Assert.Contains("10 seconds", f.Message);
         Assert.Contains("do not unplug", f.Message);
         Assert.Contains("paired phones are kept", f.Message);
         Assert.Equal("Current: 0.2.1    New: 0.3.0", f.VersionsText);

@@ -194,6 +194,26 @@ public sealed class PanelCardVm : CardVm
     }
 }
 
+/// <summary>동글 펌웨어 카드 한 장: 왼쪽에 버전, 오른쪽에 업데이트 버튼, 펼쳐지는 아래쪽에 안내와 진행률.</summary>
+public sealed class FirmwareCardVm : CardVm
+{
+    private readonly Func<string> _installed;
+    private readonly Func<string?> _description;
+
+    public FirmwareCardVm(string id, string titleKey, FirmwarePanelVm panel, Func<string> installed, Func<string?> description, string? glyph = null)
+        : base(id, titleKey, null, glyph) { Panel = panel; _installed = installed; _description = description; }
+
+    public FirmwarePanelVm Panel { get; }
+    public string Value => _installed();
+    public override string? Description => _description();
+
+    public override void Refresh()
+    {
+        Panel.Refresh();
+        base.Refresh();
+    }
+}
+
 /// <summary>묶음 제목 아래의 카드 목록.</summary>
 public sealed class GroupVm : Observable
 {

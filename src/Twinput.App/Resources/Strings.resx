@@ -220,7 +220,7 @@ Continue?</value></data>
   <data name="Firmware_VersionUnknown" xml:space="preserve"><value>unknown</value></data>
   <data name="Firmware_Versions" xml:space="preserve"><value>Current: {0}    New: {1}</value></data>
   <data name="Firmware_VersionDone" xml:space="preserve"><value>Dongle firmware: {0}</value></data>
-  <data name="Firmware_Intro" xml:space="preserve"><value>This writes the new firmware to the Twinput dongle. It takes about a minute. During that time the phone cannot be controlled, so do not unplug the dongle. Your paired phones are kept.</value></data>
+  <data name="Firmware_Intro" xml:space="preserve"><value>This writes the new firmware to the Twinput dongle. It usually takes around 10 seconds, a minute at most. During that time the phone cannot be controlled, so do not unplug the dongle. Your paired phones are kept.</value></data>
   <data name="Firmware_Start" xml:space="preserve"><value>Start update</value></data>
   <data name="Firmware_Updating" xml:space="preserve"><value>Updating the dongle… Do not unplug it.</value></data>
   <data name="Firmware_Progress" xml:space="preserve"><value>{0}%</value></data>
@@ -264,6 +264,7 @@ Continue?</value></data>
   <data name="Card_PhonePosition" xml:space="preserve"><value>Where the phone sits</value></data>
   <data name="Card_FirmwareVersion" xml:space="preserve"><value>Dongle firmware version</value></data>
   <data name="Card_FirmwareVersion_New" xml:space="preserve"><value>An update is available: {0}</value></data>
+  <data name="Card_FirmwareVersion_Current" xml:space="preserve"><value>Version {0} · Up to date</value></data>
   <data name="Card_FirmwareVersion_UpToDate" xml:space="preserve"><value>Up to date</value></data>
   <data name="Card_NoDongle" xml:space="preserve"><value>No Twinput dongle</value></data>
   <data name="Card_NoDongle_Desc" xml:space="preserve"><value>Plug the Twinput dongle into a USB port of the laptop to see its firmware.</value></data>

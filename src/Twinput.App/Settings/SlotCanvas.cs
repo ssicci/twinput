@@ -20,6 +20,10 @@ internal sealed class SlotCanvas : Control
     public SlotCandidate? Selected => _selected;
 
     /// <summary>폰 사각형의 색. 어두운 테마에서는 밝은 색으로 바꿔 바탕과 구별한다.</summary>
+    /// <summary>모니터 그림의 색. 테마(밝게/어둡게)에 맞춰 PositionPanelView 가 정한다.</summary>
+    public Color MonitorFill { get; set; } = Color.FromArgb(234, 241, 251);
+    public Color MonitorBorder { get; set; } = Color.FromArgb(138, 148, 163);
+    public Color NumberColor { get; set; } = Color.FromArgb(89, 99, 110);
     public Color PhoneColor { get; set; } = Color.FromArgb(43, 51, 64);
 
     private Color SlitColor => PhoneColor.GetBrightness() > 0.5f ? Color.FromArgb(43, 51, 64) : Color.White;
@@ -132,10 +136,10 @@ internal sealed class SlotCanvas : Control
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(BackColor);
 
-        using var monFill = new SolidBrush(Color.FromArgb(234, 241, 251));
-        using var monPen = new Pen(Color.FromArgb(138, 148, 163), 1.5f * Dpi);
+        using var monFill = new SolidBrush(MonitorFill);
+        using var monPen = new Pen(MonitorBorder, 1.5f * Dpi);
         using var numFont = new Font("Segoe UI", 22 * Dpi, FontStyle.Bold, GraphicsUnit.Pixel);
-        using var numBrush = new SolidBrush(Color.FromArgb(89, 99, 110));
+        using var numBrush = new SolidBrush(NumberColor);
         var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
 
         foreach (var m in _monitors)

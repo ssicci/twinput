@@ -196,7 +196,7 @@ Every Twinput release carries the firmware for the Twinput dongle. When the plug
 
 ![The Dongle page: the firmware version with an update card that explains what to expect, and Forget all](docs/images/en/settings-dongle.png)
 
-- The card tells you first: the update takes about a minute, the phone cannot be controlled during that time, do not unplug the dongle, and your paired phones are kept. Then **Start update** writes the firmware and shows the progress. While it writes, Twinput does not switch to the phone; you may close the settings window, the update goes on, and the window shows the progress again when you reopen it. Exiting Twinput asks for confirmation.
+- The card tells you first: the update usually takes around 10 seconds and a minute at most, the phone cannot be controlled during that time, do not unplug the dongle, and your paired phones are kept. Then **Start update** writes the firmware and shows the progress. While it writes, Twinput does not switch to the phone; you may close the settings window, the update goes on, and the window shows the progress again when you reopen it. Exiting Twinput asks for confirmation.
 - When it is done the card shows the new version, the dongle restarts and the phone reconnects by itself.
 - If it fails or is interrupted (for example the dongle was unplugged), choose **Try again**: the update can be repeated at any time, and pairings are not lost.
 - Twinput's own update comes first: the firmware comes with the new Twinput, so the notification and the firmware update wait until a Twinput update (checking, downloading, or its window) is finished, and a Twinput update waits while the dongle is being written (the app restarts for an update, which would interrupt the write).

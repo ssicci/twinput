@@ -112,8 +112,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
         Card("pairing").Visible = DongleSupported;
         Card("custom-size").Visible = _settings.PhoneModelId == PhoneModels.CustomId;
         Card("keep-screen").Visible = UsbOn;
-        Card("dongle-firmware-update").Visible = Firmware.Stage != FirmwareStage.None;
-        Card("dongle-firmware-version").Visible = _link.DongleFirmware != null;
+        Card("dongle-firmware").Visible = _link.DongleFirmware != null;
         Card("dongle-none").Visible = _link.DongleFirmware == null;
         Card("forget-pairings").Visible = DongleSupported && _link.Pairing.PairedPhones != 0;
         Card("companion-usb-install").Visible = UsbOn;
@@ -190,12 +189,12 @@ public sealed class SettingsViewModel : Observable, IDisposable
     {
         new GroupVm("Group_Firmware", new CardVm[]
         {
-            new InfoCardVm("dongle-firmware-version", "Card_FirmwareVersion", null,
+            new FirmwareCardVm("dongle-firmware", "Card_FirmwareVersion", Firmware,
                 () => FirmwareMenuModel.For(_link.DongleFirmware) is { Installed: { Length: > 0 } v } ? v : L.T("Firmware_VersionUnknown"),
-                description: () => _link.DongleFirmware is { UpdateAvailable: true, Bundled: { } b } ? L.F("Card_FirmwareVersion_New", b) : L.T("Card_FirmwareVersion_UpToDate")),
+                () => Firmware.Stage == FirmwareStage.None
+                    ? L.F("Card_FirmwareVersion_Current", FirmwareMenuModel.For(_link.DongleFirmware) is { Installed: { Length: > 0 } v } ? v : L.T("Firmware_VersionUnknown"))
+                    : Firmware.VersionsText),
             new InfoCardVm("dongle-none", "Card_NoDongle", "Card_NoDongle_Desc", () => ""),
-            new PanelCardVm("dongle-firmware-update", "Firmware_Title", null, Firmware,
-                description: () => Firmware.VersionsText),
         }),
         new GroupVm("Group_Pairings", new CardVm[]
         {

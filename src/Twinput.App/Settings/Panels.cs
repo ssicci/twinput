@@ -208,6 +208,7 @@ public sealed class FirmwarePanelVm : Observable
         : FirmwareStage.None;
 
     public int Percent => _percent;
+    public bool HasMessage => Stage != FirmwareStage.None;
     public bool ShowProgress => Stage == FirmwareStage.Updating;
     public bool ShowStart => Stage == FirmwareStage.Intro;
     public bool ShowRetry => Stage == FirmwareStage.Failed;

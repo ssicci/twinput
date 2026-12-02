@@ -17,6 +17,7 @@ Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `-
 - Pairing, the dongle firmware update and the other flows keep their rules: Twinput does not switch to the phone while pairing is open or the firmware is being written, closing the settings window closes an open pairing (a firmware update keeps going and shows its progress when the window is reopened), and the Twinput update still comes before a firmware update.
 - The old separate windows (connection help, pairing, firmware update, helper app QR, custom screen size, phone position) are gone; their contents are pages and cards of the settings window.
 - The settings window uses WPF-UI (MIT), listed in the third-party notices.
+- The dongle firmware version and update are now one card (version on the left, update button on the right, notes and progress below), and the notes say the update usually takes around 10 seconds, a minute at most.
 
 ---
 
@@ -32,6 +33,7 @@ Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `-
 - 페어링, 동글 펌웨어 업데이트 등의 규칙은 그대로입니다: 페어링이 열려 있거나 펌웨어를 쓰는 동안에는 폰 모드로 넘어가지 않고, 설정 창을 닫으면 열려 있는 페어링도 닫히며(펌웨어 업데이트는 계속되고 창을 다시 열면 진행률이 보입니다), Twinput 업데이트가 펌웨어 업데이트보다 먼저입니다.
 - 예전의 별도 창(연결 문제 안내, 페어링, 펌웨어 업데이트, 도우미 앱 QR, 화면 크기 직접 입력, 폰 위치)은 없어지고, 그 내용이 설정 창의 페이지와 카드가 되었습니다.
 - 설정 창은 WPF-UI(MIT)를 쓰며 제3자 소프트웨어 고지에 추가했습니다.
+- 동글 펌웨어 버전과 업데이트가 카드 한 장으로 합쳐졌습니다(왼쪽에 버전, 오른쪽에 업데이트 버튼, 아래에 안내와 진행률). 안내 문구는 업데이트가 보통 10초 안팎, 길어도 1분 걸린다고 알려 줍니다.
 
 ## [0.13.0] - 2026-12-02
 

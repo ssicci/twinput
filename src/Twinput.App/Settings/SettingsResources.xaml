@@ -114,12 +114,13 @@
         <local:CardShell Title="{Binding Title}" Description="{Binding Description}" Glyph="{Binding Glyph}"
                          Visibility="{Binding Visible, Converter={StaticResource BoolToVis}}" IsEnabled="{Binding Enabled}"
                          AutomationProperties.AutomationId="{Binding Id}">
-            <StackPanel Orientation="Horizontal">
-                <Slider Width="220" VerticalAlignment="Center" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}"
+            <Grid Width="480">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="220" /><ColumnDefinition Width="260" /></Grid.ColumnDefinitions>
+                <Slider Grid.Column="0" VerticalAlignment="Center" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}"
                         TickFrequency="{Binding Step}" IsSnapToTickEnabled="True" Value="{Binding Value, Mode=TwoWay}" />
-                <TextBlock Text="{Binding ValueText}" MinWidth="130" Margin="12,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
+                <TextBlock Grid.Column="1" Text="{Binding ValueText}" Margin="12,0,0,0" VerticalAlignment="Center" TextAlignment="Right" TextTrimming="CharacterEllipsis"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
+            </Grid>
         </local:CardShell>
     </DataTemplate>
 
@@ -140,6 +141,30 @@
                          Visibility="{Binding Visible, Converter={StaticResource BoolToVis}}" IsEnabled="{Binding Enabled}"
                          AutomationProperties.AutomationId="{Binding Id}">
             <TextBlock Text="{Binding Value}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="14" VerticalAlignment="Center" />
+        </local:CardShell>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type local:FirmwareCardVm}">
+        <local:CardShell Title="{Binding Title}" Description="{Binding Description}" Glyph="{Binding Glyph}"
+                         Visibility="{Binding Visible, Converter={StaticResource BoolToVis}}" IsEnabled="{Binding Enabled}"
+                         AutomationProperties.AutomationId="{Binding Id}">
+            <StackPanel Orientation="Horizontal">
+                <Button Content="{Binding Panel.StartText}" Command="{Binding Panel.StartCommand}"
+                        Visibility="{Binding Panel.ShowStart, Converter={StaticResource BoolToVis}}" />
+                <Button Content="{Binding Panel.RetryText}" Command="{Binding Panel.RetryCommand}"
+                        Visibility="{Binding Panel.ShowRetry, Converter={StaticResource BoolToVis}}" />
+                <Button Content="{Binding Panel.CloseText}" Command="{Binding Panel.DismissCommand}"
+                        Visibility="{Binding Panel.ShowDismiss, Converter={StaticResource BoolToVis}}" />
+            </StackPanel>
+            <local:CardShell.Footer>
+                <StackPanel Visibility="{Binding Panel.HasMessage, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Text="{Binding Panel.Message}" TextWrapping="Wrap" />
+                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding Panel.Percent, Mode=OneWay}" Height="6" Margin="0,10,0,0"
+                                 Visibility="{Binding Panel.ShowProgress, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock Text="{Binding Panel.PercentText}" Margin="0,4,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               Visibility="{Binding Panel.ShowProgress, Converter={StaticResource BoolToVis}}" />
+                </StackPanel>
+            </local:CardShell.Footer>
         </local:CardShell>
     </DataTemplate>
 
@@ -207,25 +232,6 @@
                             Visibility="{Binding ShowRetry, Converter={StaticResource BoolToVis}}" />
                     <Button Content="{Binding CloseText}" Command="{Binding CloseCommand}" />
                 </StackPanel>
-            </StackPanel>
-        </StackPanel>
-    </DataTemplate>
-
-    <!-- 동글 펌웨어 업데이트 -->
-    <DataTemplate DataType="{x:Type local:FirmwarePanelVm}">
-        <StackPanel>
-            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
-            <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent, Mode=OneWay}" Height="6" Margin="0,10,0,0"
-                         Visibility="{Binding ShowProgress, Converter={StaticResource BoolToVis}}" />
-            <TextBlock Text="{Binding PercentText}" Margin="0,4,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                       Visibility="{Binding ShowProgress, Converter={StaticResource BoolToVis}}" />
-            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                <Button Content="{Binding StartText}" Command="{Binding StartCommand}" Margin="0,0,8,0"
-                        Visibility="{Binding ShowStart, Converter={StaticResource BoolToVis}}" />
-                <Button Content="{Binding RetryText}" Command="{Binding RetryCommand}" Margin="0,0,8,0"
-                        Visibility="{Binding ShowRetry, Converter={StaticResource BoolToVis}}" />
-                <Button Content="{Binding CloseText}" Command="{Binding DismissCommand}"
-                        Visibility="{Binding ShowDismiss, Converter={StaticResource BoolToVis}}" />
             </StackPanel>
         </StackPanel>
     </DataTemplate>

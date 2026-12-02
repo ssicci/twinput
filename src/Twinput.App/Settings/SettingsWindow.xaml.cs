@@ -104,13 +104,23 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
             height = Math.Max(780, Math.Ceiling(PageScroll.ExtentHeight) + 48 + 40);
         }
         RootGrid.Height = height;
+        // 창 자체도 키워 둔다: 창이 더 작으면 안쪽 내용이 창 크기로 잘려 그려진다(레이아웃 클립).
+        MinHeight = 0; MinWidth = 0;
+        Width = width + 100; Height = height + 100;
+        Measure(new System.Windows.Size(Width, Height));
+        Arrange(new System.Windows.Rect(0, 0, Width, Height));
+        UpdateLayout();
         RootGrid.Measure(new System.Windows.Size(width, height));
         RootGrid.Arrange(new System.Windows.Rect(0, 0, width, height));
         RootGrid.UpdateLayout();
         foreach (var view in Descendants<PositionPanelView>(RootGrid)) { view.ReplaceWithStaticImage(); }
         RootGrid.UpdateLayout();
         var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)width, (int)height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
-        bmp.Render(RootGrid);
+        // 창 크기보다 큰 그림은 부모가 잘라 내므로(레이아웃 클립) 브러시로 한 번 더 그려 클립을 피한다.
+        var dv = new System.Windows.Media.DrawingVisual();
+        using (var dc = dv.RenderOpen())
+            dc.DrawRectangle(new System.Windows.Media.VisualBrush(RootGrid) { Stretch = System.Windows.Media.Stretch.None, AlignmentX = System.Windows.Media.AlignmentX.Left, AlignmentY = System.Windows.Media.AlignmentY.Top }, null, new System.Windows.Rect(0, 0, width, height));
+        bmp.Render(dv);
         return bmp;
     }
 }
