@@ -87,6 +87,13 @@ public sealed record PhonePairing(PhonePairingStage Stage, string? DeviceName, s
     public static readonly PhonePairing Unsupported = new(PhonePairingStage.Unsupported, null, null, null, -1);
 }
 
+/// <summary>
+/// 동글 펌웨어 상태. <paramref name="Installed"/> 는 동글이 알려 준 버전(모르면 null),
+/// <paramref name="Bundled"/> 는 앱에 들어 있는 버전(없으면 null), <paramref name="UpdateAvailable"/> 은 Bundled 가 더 높을 때 true,
+/// <paramref name="Updating"/> 은 지금 쓰는 중인지.
+/// </summary>
+public sealed record DongleFirmware(string? Installed, string? Bundled, bool UpdateAvailable, bool Updating);
+
 /// <summary>앱이 사용자 요청으로 엔진에 맡길 수 있는 자동 조치.</summary>
 public enum PhoneLinkFix
 {

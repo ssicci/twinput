@@ -138,6 +138,22 @@ public interface IPhoneLink : IAsyncDisposable
     (int Width, int Height)? ChosenScreenSize { get => null; set { } }
 
     /// <summary>
+    /// 꽂혀 있는 Twinput 동글의 펌웨어 상태. 동글이 없거나 지원하지 않는 구현은 null.
+    /// 값이 바뀌면 <see cref="DongleFirmwareChanged"/> 가 발생한다.
+    /// </summary>
+    DongleFirmware? DongleFirmware => null;
+
+    event Action<DongleFirmware?>? DongleFirmwareChanged { add { } remove { } }
+
+    /// <summary>
+    /// 앱에 들어 있는 펌웨어를 동글에 쓴다 (USB 직렬, ROM 부트로더). 페어링은 지우지 않는다.
+    /// 쓰는 동안 연결은 Disconnected 가 되고, 끝나면 동글이 재시작돼 다시 연결된다.
+    /// <paramref name="progress"/> 는 0.0~1.0. 성공하면 true, 동글이 없거나 실패하면 false (실패 원인은 로그와 Diagnosis Detail).
+    /// 실패해도 다시 부르면 처음부터 다시 쓴다. UI 스레드에서 await 하고, 다른 쓰기와 동시에 부르지 않는다.
+    /// </summary>
+    Task<bool> UpdateDongleFirmwareAsync(IProgress<double>? progress, CancellationToken cancellationToken) => Task.FromResult(false);
+
+    /// <summary>
     /// 폰 감시와 연결을 시작한다. 폰이 없어도 실패하지 않고, 연결·끊김·재연결을
     /// StateChanged 로 알리며 Dispose 될 때까지 계속 동작한다.
     /// </summary>
