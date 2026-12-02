@@ -25,6 +25,7 @@ Terms follow `CONTEXT.md`. A `CONTEXT.md` in a parent folder, if any, does not a
   - Default display (decided 2026-11-30): the user's own screen (`main`). The user expects to watch the assistant work the phone as if clicking with the mouse; the hidden virtual display is an opt-in.
   - Time budget (decided 2026-11-29): a phone reacts to an action within about 5 seconds, so every tool call returns within 5 seconds with whatever it has (marking what timed out) instead of waiting longer; no tool waits or retries without a hard limit.
 - Language: C# / .NET 8. The app targets `net8.0-windows10.0.19041.0`.
+- Settings window (decided 2026-12-02): a left click on the tray icon opens one settings window in the Windows 11 Settings style (navigation on the left, cards of settings on the right, Mica, light/dark following Windows), built with WPF and the WPF-UI library (MIT) inside the existing WinForms tray app. Every setting and action the tray menu used to hold lives there; the right-click menu keeps only a few shortcuts. Changes apply immediately (no Save/Cancel buttons).
 
 ## Folders and ownership
 
