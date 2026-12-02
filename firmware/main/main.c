@@ -171,14 +171,19 @@ const char *ble_device_name(void)
 
 // Closed: no "discoverable" flag, so phones do not list the dongle as a new device; bonded phones still reconnect.
 // Open: general discoverable, listed by the phone's Bluetooth settings under its unique name.
+// Advertising data (firmware 0.4.2, an iPhone did not list 0.4.1 while a Galaxy Fold7 did): flags, appearance, name,
+// HID service, TX power. The Peripheral Preferred Connection Interval field (7.5-15 ms) is no longer advertised: it
+// breaks Apple's accessory rules for connection parameters (min >= 15 ms, or 11.25 ms for HID; max >= min + 15 ms).
+// The fast interval is still requested after connecting (request_fast_interval), so Android behaves as before.
+// TX power is advertised as Apple's guidelines recommend; the name is in the scan response too (see config_scan_rsp).
 static void config_adv(bool discoverable)
 {
     esp_ble_adv_data_t adv = {
         .set_scan_rsp = false,
         .include_name = true,
-        .include_txpower = false,
-        .min_interval = 0x0006,
-        .max_interval = 0x000C,
+        .include_txpower = true,
+        .min_interval = 0,
+        .max_interval = 0,
         .appearance = ESP_HID_APPEARANCE_KEYBOARD,
         .service_uuid_len = sizeof(s_hid_uuid128),
         .p_service_uuid = s_hid_uuid128,
@@ -187,6 +192,23 @@ static void config_adv(bool discoverable)
     esp_err_t err = esp_ble_gap_config_adv_data(&adv);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "config_adv_data failed: %d", err);
+    }
+}
+
+// Scan response: the name again. iOS scans actively and an empty scan response (0.4.1) is one of the differences
+// from the accessories it lists; it does not change what Android shows.
+static void config_scan_rsp(void)
+{
+    esp_ble_adv_data_t rsp = {
+        .set_scan_rsp = true,
+        .include_name = true,
+        .include_txpower = false,
+        .appearance = 0,
+        .flag = 0,
+    };
+    esp_err_t err = esp_ble_gap_config_adv_data(&rsp);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "config scan response failed: %d", err);
     }
 }
 
@@ -417,6 +439,7 @@ static void gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param)
 {
     switch (event) {
     case ESP_GAP_BLE_ADV_DATA_SET_COMPLETE_EVT:
+    case ESP_GAP_BLE_SCAN_RSP_DATA_SET_COMPLETE_EVT:
         break;
     case ESP_GAP_BLE_ADV_START_COMPLETE_EVT:
         if (param->adv_start_cmpl.status == ESP_BT_STATUS_SUCCESS) {
@@ -620,6 +643,7 @@ static void ble_init(void)
     const esp_timer_create_args_t timer_args = {.callback = pairing_timer_cb, .name = "pairing"};
     ESP_ERROR_CHECK(esp_timer_create(&timer_args, &s_pairing_timer));
     config_adv(false);  // pairing starts closed
+    config_scan_rsp();
 
     s_mouse_slots = xSemaphoreCreateCounting(MOUSE_IN_FLIGHT, MOUSE_IN_FLIGHT);
     ESP_ERROR_CHECK(esp_ble_gatts_register_callback(gatts_cb));

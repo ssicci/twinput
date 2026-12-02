@@ -7,7 +7,7 @@
 
 #include "esp_gatts_api.h"
 
-#define TW_FW_VERSION "0.4.1"
+#define TW_FW_VERSION "0.4.2"
 #define TW_PROTO_VERSION 1
 
 typedef enum {
