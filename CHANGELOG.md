@@ -3,7 +3,7 @@
 Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `---` line and the Korean notes. `## [Unreleased]` collects the changes for the next release; `scripts/release.ps1 X.Y.Z` renames it to the new version and date. The app's update window (current language only) and the GitHub release notes show the entry as written (the app UI is available in Korean and English).
 버전마다 `## [X.Y.Z] - 날짜` 항목을 두고, 영문 설명 다음에 `---` 줄과 한글 설명을 씁니다. `## [Unreleased]`에는 다음 릴리스의 변경 내용을 모아 두고, `scripts/release.ps1 X.Y.Z`가 이를 새 버전과 날짜로 바꿉니다. 업데이트 창에는 현재 언어 부분만, GitHub 릴리스 노트에는 이 내용이 그대로 나옵니다.
 
-## [Unreleased]
+## [0.14.0] - 2026-12-02
 
 ### Changed
 - **New settings window.** Left-clicking the tray icon now opens one settings window in the Windows 11 Settings style (Mica background, light/dark following Windows, navigation on the left, cards of settings on the right). Every setting and feature the tray menu and the separate windows used to hold is there, and **changes apply and are saved at once** (there is no Save or Cancel button):
