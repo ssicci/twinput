@@ -118,47 +118,6 @@ public sealed class UsbLinkTests : IDisposable
     }
 
     [Fact]
-    public void UsbOnlyItemsAreHiddenWhileUsbIsOffAndShownWhenItIsOn()
-    {
-        Sta(() =>
-        {
-            var old = L.Lang;
-            try
-            {
-                bool usb = false;
-                int toggles = 0;
-                L.SetLanguage(Language.Korean);
-                var menu = new TrayMenu("Twinput v1", installed: false, Language.Auto, () => { }, () => AutostartState.Off, () => { },
-                    () => true, () => { }, () => CompanionState.NotInstalled, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { },
-                    onPhoneSlot: () => { }, keepScreenOn: () => true, onToggleKeepScreenOn: () => { },
-                    usbLinkEnabled: () => usb, onToggleUsbLink: () => { toggles++; usb = !usb; });
-
-                Assert.Equal("USB 케이블 연결 사용 (USB 디버깅 필요)", menu.UsbLinkItem.Text);
-                Assert.Contains("동글", menu.UsbLinkItem.ToolTipText);
-                Assert.False(menu.UsbLinkItem.Checked);
-                Assert.True(menu.UsbLinkItem.Available);          // 켜는 항목은 항상 보인다
-                Assert.False(menu.KeepScreenOnItem.Available);    // USB 전용 항목은 숨김
-                Assert.False(menu.DisableDebuggingItem.Available);
-                Assert.False(menu.CompanionItem.Available);
-
-                menu.UsbLinkItem.PerformClick();
-                Assert.Equal(1, toggles);
-                menu.RefreshAutostart();
-                Assert.True(menu.UsbLinkItem.Checked);
-                Assert.True(menu.KeepScreenOnItem.Available);
-                Assert.True(menu.DisableDebuggingItem.Available);
-                Assert.True(menu.CompanionItem.Available);        // 도우미 앱 항목은 USB 가 켜져 있고 설치할 수 있을 때
-
-                L.SetLanguage(Language.English);
-                menu.ApplyLanguage();
-                Assert.Equal("Use USB cable connection (needs USB debugging)", menu.UsbLinkItem.Text);
-                Assert.Contains("banking", menu.UsbLinkItem.ToolTipText);
-            }
-            finally { L.SetLanguage(old); }
-        });
-    }
-
-    [Fact]
     public void ConfirmationTextWarnsAboutDebuggingAndBankingAppsInBothLanguages()
     {
         var en = L.T("Usb_Confirm", L.CultureFor("en"));

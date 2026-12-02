@@ -16,8 +16,12 @@ public static class TrayStatus
     }
 
     public static string Tooltip(TrayIconKind kind, PhoneLinkDiagnosis diagnosis, System.Globalization.CultureInfo? culture = null)
+        => "Twinput - " + StatusText(kind, diagnosis, culture);   // NotifyIcon.Text 는 127자 이하
+
+    /// <summary>상태 한 줄 (트레이 툴팁과 설정 창의 상태 카드가 같은 문구를 쓴다).</summary>
+    public static string StatusText(TrayIconKind kind, PhoneLinkDiagnosis diagnosis, System.Globalization.CultureInfo? culture = null)
     {
-        string text = kind switch
+        return kind switch
         {
             TrayIconKind.Paused => L.T("Tray_Paused", culture),
             TrayIconKind.Phone => L.T("Tray_Phone", culture),
@@ -25,7 +29,6 @@ public static class TrayStatus
             TrayIconKind.Problem => GuidanceTable.For(diagnosis.Problem, culture)?.ShortCause ?? L.T("Tray_Problem", culture),
             _ => L.T("Tray_Disconnected", culture),
         };
-        return "Twinput - " + text;   // NotifyIcon.Text 는 127자 이하
     }
 
     public static bool HasIssue(PhoneLinkDiagnosis d) => d.Problem != PhoneLinkProblem.None || d.Warnings != PhoneLinkWarnings.None;

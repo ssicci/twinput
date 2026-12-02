@@ -2,104 +2,7 @@ using System.Drawing.Drawing2D;
 using Twinput.App.Core;
 using Twinput.App.Native;
 
-namespace Twinput.App;
-
-/// <summary>
-/// "폰 위치 설정" 창. 모니터 배치를 축소해 번호와 함께 보여 주고, 폰을 끌어 모니터의 빈 변에 놓으면
-/// 그 변의 빈 구간 전체에 붙는다 (snap). [저장]하면 <see cref="Result"/> 에 고른 후보가 남는다.
-/// </summary>
-internal sealed class PhoneSlotForm : Form
-{
-    private readonly IReadOnlyList<MonitorInfo> _monitors;
-    private readonly SlotCanvas _canvas;
-    private readonly Label _hint = new() { AutoSize = true, MaximumSize = new Size(560, 0) };
-    private readonly Label _note = new() { AutoSize = true, MaximumSize = new Size(560, 0), ForeColor = Color.DimGray };
-    private readonly Button _identify = new() { AutoSize = true };
-    // Show() 로 여는 모달리스 창이라 버튼의 DialogResult 로는 닫히지 않는다 (v0.7.0 버그). Click 에서 직접 닫는다.
-    private readonly Button _save = new() { AutoSize = true };
-    private readonly Button _cancel = new() { AutoSize = true };
-    private readonly bool _firstTime;
-
-    /// <summary>[저장]을 눌렀을 때 고른 폰 자리 후보 (취소면 null).</summary>
-    public SlotCandidate? Result { get; private set; }
-
-    /// <summary>지금 고른 후보 (테스트·미리보기용).</summary>
-    internal SlotCandidate? Selected => _canvas.Selected;
-
-    /// <param name="current">지금 구성에서 쓰는 폰 자리 (처음 그릴 때 폰을 여기에 놓는다).</param>
-    /// <param name="firstTime">처음 보는 모니터 구성이라 정해 달라는 안내를 맨 위에 더 보여 준다.</param>
-    public PhoneSlotForm(IReadOnlyList<MonitorInfo> monitors, ResolvedSlot? current, bool firstTime = false)
-    {
-        _monitors = monitors;
-        _firstTime = firstTime;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        AutoScaleDimensions = new SizeF(96F, 96F);
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = MinimizeBox = false;
-        StartPosition = FormStartPosition.CenterScreen;
-        ShowIcon = false;
-        ClientSize = new Size(620, 470);
-        Padding = new Padding(12);
-
-        _canvas = new SlotCanvas(monitors, current) { Dock = DockStyle.Fill };
-        _identify.Click += (_, _) => IdentifyOverlay.Show(_monitors);
-        _save.Click += (_, _) =>
-        {
-            Result = _canvas.Selected;
-            DialogResult = DialogResult.OK;
-            Close();
-        };
-        _cancel.Click += (_, _) =>
-        {
-            DialogResult = DialogResult.Cancel;
-            Close();
-        };
-        AcceptButton = _save;
-        CancelButton = _cancel;
-
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, AutoSize = true };
-        buttons.Controls.AddRange(new Control[] { _cancel, _save });
-        var left = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
-        left.Controls.Add(_identify);
-        var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 2 };
-        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        bottom.Controls.Add(left, 0, 0);
-        bottom.Controls.Add(buttons, 1, 0);
-
-        var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
-        top.Controls.AddRange(new Control[] { _hint, _note });
-
-        Controls.Add(_canvas);
-        Controls.Add(bottom);
-        Controls.Add(top);
-        _save.Enabled = _canvas.Selected != null;
-        ApplyLanguage();
-    }
-
-    /// <summary>현재 앱 언어로 문구를 다시 채운다.</summary>
-    public void ApplyLanguage()
-    {
-        Text = L.T("Slot_Title");
-        _hint.Text = (_firstTime ? L.T("Slot_FirstTime") + "\r\n" : "") + L.T("Slot_Hint");
-        _note.Text = L.T("Slot_Remember");
-        _identify.Text = L.T("Slot_Identify");
-        _save.Text = L.T("Slot_Save");
-        _cancel.Text = L.T("Slot_Cancel");
-        _canvas.PhoneLabel = L.T("Slot_Phone");
-        _canvas.Invalidate();
-    }
-
-    /// <summary>창을 띄우지 않고 그림만 비트맵으로 (문서 캡처용).</summary>
-    internal Bitmap Render()
-    {
-        CreateControl();
-        PerformLayout();
-        var bmp = new Bitmap(Width, Height);
-        DrawToBitmap(bmp, new Rectangle(0, 0, Width, Height));
-        return bmp;
-    }
-}
+namespace Twinput.App.Settings;
 
 /// <summary>모니터 배치 그림. 폰 사각형을 끌어 빈 변에 놓는다.</summary>
 internal sealed class SlotCanvas : Control
@@ -115,6 +18,23 @@ internal sealed class SlotCanvas : Control
 
     public string PhoneLabel { get; set; } = "";
     public SlotCandidate? Selected => _selected;
+
+    /// <summary>폰 사각형의 색. 어두운 테마에서는 밝은 색으로 바꿔 바탕과 구별한다.</summary>
+    public Color PhoneColor { get; set; } = Color.FromArgb(43, 51, 64);
+
+    private Color SlitColor => PhoneColor.GetBrightness() > 0.5f ? Color.FromArgb(43, 51, 64) : Color.White;
+
+    /// <summary>사용자가 폰 자리를 골랐다 (폰을 끌어 놓았거나 변 근처를 눌렀다). 설정 창은 이때 바로 저장·적용한다.</summary>
+    public event Action<SlotCandidate>? SelectionChanged;
+
+    /// <summary>밖에서 정해진 폰 자리에 폰을 놓는다 (이벤트는 내지 않는다).</summary>
+    public void SetCurrent(ResolvedSlot? current)
+    {
+        var c = FindCandidate(current);
+        if (c == null || ReferenceEquals(c, _selected) || (_selected != null && c.Monitor == _selected.Monitor && c.Side == _selected.Side && c.Span == _selected.Span)) return;
+        _selected = c;
+        Invalidate();
+    }
 
     public SlotCanvas(IReadOnlyList<MonitorInfo> monitors, ResolvedSlot? current)
     {
@@ -178,6 +98,7 @@ internal sealed class SlotCanvas : Control
         else if (NearestTo(e.X, e.Y) is { } c && DistanceCanvas(c, e.X, e.Y) <= 24 * Dpi)
         {
             _selected = c;   // 변 근처를 누르기만 해도 폰이 그리로 간다
+            SelectionChanged?.Invoke(c);
             Invalidate();
         }
     }
@@ -197,7 +118,7 @@ internal sealed class SlotCanvas : Control
         if (!_dragging) return;
         _dragging = false;
         Capture = false;
-        if (_hover != null) _selected = _hover;
+        if (_hover != null) { _selected = _hover; SelectionChanged?.Invoke(_hover); }
         _hover = null;
         Invalidate();
     }
@@ -209,7 +130,7 @@ internal sealed class SlotCanvas : Control
         base.OnPaint(e);
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.Clear(SystemColors.Control);
+        g.Clear(BackColor);
 
         using var monFill = new SolidBrush(Color.FromArgb(234, 241, 251));
         using var monPen = new Pen(Color.FromArgb(138, 148, 163), 1.5f * Dpi);
@@ -230,7 +151,7 @@ internal sealed class SlotCanvas : Control
         using var hotPen = new Pen(Color.FromArgb(30, 136, 229), 5 * Dpi);
         foreach (var c in _candidates) DrawSegment(g, c, ReferenceEquals(c, _hover) ? hotPen : freePen);
 
-        using var phoneFill = new SolidBrush(Color.FromArgb(43, 51, 64));
+        using var phoneFill = new SolidBrush(PhoneColor);
         using var phoneText = new SolidBrush(Color.White);
         using var smallFont = new Font("Segoe UI", 11 * Dpi, FontStyle.Regular, GraphicsUnit.Pixel);
         if (_selected != null)
@@ -240,7 +161,7 @@ internal sealed class SlotCanvas : Control
             g.FillPath(phoneFill, path);
             // 폰 아이콘: 긴 쪽 방향의 스피커 슬릿 하나. 글자는 좁은 사각형에 들어가지 않으므로 아래 범례에 둔다.
             bool vertical = _selected.Side is PhoneSide.Right or PhoneSide.Left;
-            using var slit = new Pen(Color.FromArgb(200, 255, 255, 255), 2 * Dpi) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            using var slit = new Pen(Color.FromArgb(200, SlitColor), 2 * Dpi) { StartCap = LineCap.Round, EndCap = LineCap.Round };
             float cx = pr.X + pr.Width / 2, cy = pr.Y + pr.Height / 2, half = Math.Min(10 * Dpi, (vertical ? pr.Height : pr.Width) / 2 - 6 * Dpi);
             if (half > 0)
             {
@@ -253,14 +174,14 @@ internal sealed class SlotCanvas : Control
             float lx = 8 * Dpi, ly = Height - 26 * Dpi;
             using var path = Round(new RectangleF(lx, ly, 12 * Dpi, 18 * Dpi), 3 * Dpi);
             g.FillPath(phoneFill, path);
-            using var legendBrush = new SolidBrush(Color.FromArgb(89, 99, 110));
+            using var legendBrush = new SolidBrush(ForeColor);
             g.DrawString(PhoneLabel, smallFont, legendBrush, lx + 18 * Dpi, ly + 2 * Dpi);
         }
         if (_dragging)
         {
             var d = new RectangleF(_dragPoint.X - 13 * Dpi, _dragPoint.Y - 22 * Dpi, 26 * Dpi, 44 * Dpi);
             using var path = Round(d, 5 * Dpi);
-            using var dragFill = new SolidBrush(Color.FromArgb(200, 43, 51, 64));
+            using var dragFill = new SolidBrush(Color.FromArgb(200, PhoneColor));
             g.FillPath(dragFill, path);
         }
     }

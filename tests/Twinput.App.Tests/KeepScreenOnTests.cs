@@ -88,38 +88,4 @@ public sealed class KeepScreenOnTests : IDisposable
         t.Join();
         Assert.Null(error);
     }
-
-    [Fact]
-    public void TrayItemShowsStateTooltipAndInvokesTheToggleInBothLanguages()
-    {
-        Sta(() =>
-        {
-            var old = L.Lang;
-            try
-            {
-                bool on = true;
-                int toggles = 0;
-                L.SetLanguage(Language.Korean);
-                var menu = new TrayMenu("Twinput v1", installed: false, Language.Auto, () => { }, () => AutostartState.Off, () => { },
-                    () => true, () => { }, () => CompanionState.Installed, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { },
-                    onPhoneSlot: () => { }, keepScreenOn: () => on, onToggleKeepScreenOn: () => { toggles++; on = !on; });
-                Assert.Equal("연결된 동안 폰 화면 켜짐 유지", menu.KeepScreenOnItem.Text);
-                Assert.Contains("배터리", menu.KeepScreenOnItem.ToolTipText);
-                Assert.Contains("케이블을 빼면", menu.KeepScreenOnItem.ToolTipText);
-                Assert.True(menu.KeepScreenOnItem.Checked);
-
-                menu.KeepScreenOnItem.PerformClick();
-                Assert.Equal(1, toggles);
-                menu.RefreshAutostart();   // 설정 변경 뒤 체크 표시를 다시 읽는다
-                Assert.False(menu.KeepScreenOnItem.Checked);
-
-                L.SetLanguage(Language.English);
-                menu.ApplyLanguage();
-                Assert.Equal("Keep phone screen on while connected", menu.KeepScreenOnItem.Text);
-                Assert.Contains("burn-in", menu.KeepScreenOnItem.ToolTipText);
-                Assert.Contains("Unplugging", menu.KeepScreenOnItem.ToolTipText);
-            }
-            finally { L.SetLanguage(old); }
-        });
-    }
 }

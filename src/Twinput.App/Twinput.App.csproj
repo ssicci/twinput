@@ -5,6 +5,7 @@
     <!-- Windows 알림(토스트) API 를 쓰기 위해 Windows 10 2004 이상을 대상으로 한다. -->
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
@@ -22,6 +23,12 @@
     <InternalsVisibleTo Include="Twinput.App.Tests" />
   </ItemGroup>
 
+  <!-- UseWPF 를 켜면 SDK 가 System.IO, System.Net.Http 암시적 using 을 뺀다 (System.Windows.Shapes.Path 와 이름이 겹쳐서). 기존 코드가 쓰므로 되돌린다. -->
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Twinput.Contracts\Twinput.Contracts.csproj" />
     <ProjectReference Include="..\Twinput.Phone\Twinput.Phone.csproj" />
@@ -34,6 +41,7 @@
   <ItemGroup>
     <PackageReference Include="QRCoder" Version="1.6.0" />
     <PackageReference Include="Velopack" Version="1.2.161" />
+    <PackageReference Include="WPF-UI" Version="4.3.0" />
   </ItemGroup>
 
   <!-- 폰 도우미 앱 APK. android/ 에서 release 로 빌드해 두었으면 tools\companion.apk 로 함께 둔다 (없으면 건너뛴다). -->

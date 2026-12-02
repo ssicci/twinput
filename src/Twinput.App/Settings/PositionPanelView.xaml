@@ -1,0 +1,9 @@
+<UserControl x:Class="Twinput.App.Settings.PositionPanelView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel>
+        <TextBlock Text="{Binding Summary}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+        <Border x:Name="HostBorder" Height="300" Margin="0,8,0,0" CornerRadius="4" ClipToBounds="True" />
+        <Button Content="{Binding IdentifyText}" Command="{Binding IdentifyCommand}" HorizontalAlignment="Left" Margin="0,8,0,0" />
+    </StackPanel>
+</UserControl>

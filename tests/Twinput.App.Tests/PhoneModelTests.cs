@@ -159,47 +159,4 @@ public sealed class PhoneModelTests : IDisposable
         t.Join();
         Assert.Null(error);
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void SaveAndCancelReallyCloseTheModelessWindow(bool save)
-    {
-        Sta(() =>
-        {
-            var form = new CustomSizeForm((1200, 2600)) { Opacity = 0, ShowInTaskbar = false };
-            bool closed = false;
-            form.FormClosed += (_, _) => closed = true;
-            form.Show();
-            Application.DoEvents();
-            Assert.Equal((1200, 2600), ((int)form.WidthBox.Value, (int)form.HeightBox.Value));
-            form.WidthBox.Value = 1300;
-            (save ? form.SaveButton : form.CancelButton_).PerformClick();
-            Application.DoEvents();
-            Assert.True(closed);
-            if (save) Assert.Equal((1300, 2600), form.Result);
-            else Assert.Null(form.Result);
-            if (!form.IsDisposed) form.Dispose();
-        });
-    }
-
-    [Fact]
-    public void WindowStartsWithADefaultWhenThereIsNoCurrentValueAndFollowsTheLanguage()
-    {
-        Sta(() =>
-        {
-            var old = L.Lang;
-            try
-            {
-                L.SetLanguage(Language.Korean);
-                using var form = new CustomSizeForm(null) { Opacity = 0, ShowInTaskbar = false };
-                Assert.Equal((1080, 2340), ((int)form.WidthBox.Value, (int)form.HeightBox.Value));
-                Assert.Equal("폰 화면 크기 직접 입력", form.Text);
-                L.SetLanguage(Language.English);
-                form.ApplyLanguage();
-                Assert.Equal("Custom screen size", form.Text);
-            }
-            finally { L.SetLanguage(old); }
-        });
-    }
 }

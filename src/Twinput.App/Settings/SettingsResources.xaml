@@ -1,0 +1,265 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                    xmlns:local="clr-namespace:Twinput.App.Settings">
+
+    <BooleanToVisibilityConverter x:Key="BoolToVis" />
+    <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+    <!-- 카드의 틀: 둥근 모서리, 왼쪽 아이콘·제목·회색 설명, 오른쪽 컨트롤, 아래 여러 줄 내용 -->
+    <Style TargetType="{x:Type local:CardShell}">
+        <Setter Property="Margin" Value="0,0,0,4" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type local:CardShell}">
+                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1" CornerRadius="6" Padding="16,12">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid Grid.Row="0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="GlyphText" Grid.Column="0" Text="{TemplateBinding Glyph}" FontFamily="{StaticResource IconFont}"
+                                           FontSize="20" Margin="0,0,16,0" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="{TemplateBinding Title}" FontSize="14" TextWrapping="Wrap"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    <TextBlock x:Name="DescriptionText" Text="{TemplateBinding Description}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                                <ContentPresenter Grid.Column="2" VerticalAlignment="Center" Margin="16,0,0,0" />
+                            </Grid>
+                            <ContentPresenter x:Name="FooterPresenter" Grid.Row="1" Content="{TemplateBinding Footer}" Margin="0,12,0,0" />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Glyph" Value="{x:Null}">
+                            <Setter TargetName="GlyphText" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="Description" Value="{x:Null}">
+                            <Setter TargetName="DescriptionText" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="Description" Value="">
+                            <Setter TargetName="DescriptionText" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                        <Trigger Property="Footer" Value="{x:Null}">
+                            <Setter TargetName="FooterPresenter" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 왼쪽 내비게이션 항목: 선택하면 왼쪽에 강조 막대 -->
+    <Style x:Key="NavItemStyle" TargetType="{x:Type ListBoxItem}">
+        <Setter Property="Margin" Value="0,0,0,2" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="AutomationProperties.AutomationId" Value="{Binding Id, Mode=OneWay}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ListBoxItem}">
+                    <Grid>
+                        <Border x:Name="Back" CornerRadius="4" Background="Transparent" />
+                        <Rectangle x:Name="Bar" Width="3" Height="16" RadiusX="1.5" RadiusY="1.5" HorizontalAlignment="Left" Margin="0"
+                                   Fill="{DynamicResource AccentFillColorDefaultBrush}" Visibility="Collapsed" />
+                        <StackPanel Orientation="Horizontal" Margin="14,9,10,9">
+                            <TextBlock Text="{Binding Glyph}" FontFamily="{StaticResource IconFont}" FontSize="16" Width="24" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <TextBlock Text="{Binding Title}" FontSize="14" VerticalAlignment="Center" Margin="8,0,0,0"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        </StackPanel>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Back" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Back" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            <Setter TargetName="Bar" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ===== 카드 종류별 데이터 템플릿 ===== -->
+
+    <DataTemplate DataType="{x:Type local:ToggleCardVm}">
+        <local:CardShell Title="{Binding Title}" Description="{Binding Description}" Glyph="{Binding Glyph}"
+                         Visibility="{Binding Visible, Converter={StaticResource BoolToVis}}" IsEnabled="{Binding Enabled}"
+                         AutomationProperties.AutomationId="{Binding Id}">
+            <ui:ToggleSwitch IsChecked="{Binding IsOn, Mode=TwoWay}" />
+        </local:CardShell>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type local:ChoiceCardVm}">
+        <local:CardShell Title="{Binding Title}" Description="{Binding Description}" Glyph="{Binding Glyph}"
+                         Visibility="{Binding Visible, Converter={StaticResource BoolToVis}}" IsEnabled="{Binding Enabled}"
+                         AutomationProperties.AutomationId="{Binding Id}">
+            <ComboBox MinWidth="240" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedItem, Mode=TwoWay}" DisplayMemberPath="Text" />
+        </local:CardShell>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type local:SliderCardVm}">
+        <local:CardShell Title="{Binding Title}" Description="{Binding Description}" Glyph="{Binding Glyph}"
+                         Visibility="{Binding Visible, Converter={StaticResource BoolToVis}}" IsEnabled="{Binding Enabled}"
+                         AutomationProperties.AutomationId="{Binding Id}">
+            <StackPanel Orientation="Horizontal">
+                <Slider Width="220" VerticalAlignment="Center" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}"
+                        TickFrequency="{Binding Step}" IsSnapToTickEnabled="True" Value="{Binding Value, Mode=TwoWay}" />
+                <TextBlock Text="{Binding ValueText}" MinWidth="130" Margin="12,0,0,0" VerticalAlignment="Center" TextAlignment="Right"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+        </local:CardShell>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type local:ButtonCardVm}">
+        <local:CardShell Title="{Binding Title}" Description="{Binding Description}" Glyph="{Binding Glyph}"
+                         Visibility="{Binding Visible, Converter={StaticResource BoolToVis}}" IsEnabled="{Binding Enabled}"
+                         AutomationProperties.AutomationId="{Binding Id}">
+            <StackPanel Orientation="Horizontal">
+                <Button Content="{Binding ButtonText}" Command="{Binding Command}" MinWidth="110" />
+                <Button Content="{Binding SecondButtonText}" Command="{Binding SecondCommand}" MinWidth="110" Margin="8,0,0,0"
+                        Visibility="{Binding HasSecond, Converter={StaticResource BoolToVis}}" />
+            </StackPanel>
+        </local:CardShell>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type local:InfoCardVm}">
+        <local:CardShell Title="{Binding Title}" Description="{Binding Description}" Glyph="{Binding Glyph}"
+                         Visibility="{Binding Visible, Converter={StaticResource BoolToVis}}" IsEnabled="{Binding Enabled}"
+                         AutomationProperties.AutomationId="{Binding Id}">
+            <TextBlock Text="{Binding Value}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="14" VerticalAlignment="Center" />
+        </local:CardShell>
+    </DataTemplate>
+
+    <DataTemplate DataType="{x:Type local:PanelCardVm}">
+        <local:CardShell Title="{Binding Title}" Description="{Binding Description}" Glyph="{Binding Glyph}"
+                         Visibility="{Binding Visible, Converter={StaticResource BoolToVis}}" IsEnabled="{Binding Enabled}"
+                         AutomationProperties.AutomationId="{Binding Id}">
+            <local:CardShell.Footer>
+                <ContentControl Content="{Binding Panel}" />
+            </local:CardShell.Footer>
+        </local:CardShell>
+    </DataTemplate>
+
+    <!-- ===== 카드 안의 화면(패널) 템플릿 ===== -->
+
+    <!-- 연결 상태 -->
+    <DataTemplate DataType="{x:Type local:StatusPanelVm}">
+        <StackPanel>
+            <TextBlock Text="{Binding Cause}" TextWrapping="Wrap" Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                       Visibility="{Binding HasProblem, Converter={StaticResource BoolToVis}}" />
+            <TextBlock Text="{Binding StepsText}" TextWrapping="Wrap" Margin="0,8,0,0"
+                       Visibility="{Binding HasProblem, Converter={StaticResource BoolToVis}}" />
+            <Border Margin="0,12,0,0" Padding="12" CornerRadius="4" BorderThickness="1"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                    Visibility="{Binding HasAccelWarning, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <TextBlock Text="{Binding WarnTitle}" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding AccelText}" TextWrapping="Wrap" Margin="0,6,0,8" />
+                    <Button Content="{Binding FixAccelText}" Command="{Binding FixAccelCommand}" HorizontalAlignment="Left" />
+                </StackPanel>
+            </Border>
+            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                <Button Content="{Binding RetryText}" Command="{Binding RetryCommand}" Visibility="{Binding ShowRetry, Converter={StaticResource BoolToVis}}" Margin="0,0,8,0" />
+                <Button Content="{Binding OpenLogText}" Command="{Binding OpenLogCommand}" Margin="0,0,8,0" />
+                <Button Content="{Binding DetailToggleText}" Command="{Binding ToggleDetailCommand}" />
+            </StackPanel>
+            <TextBlock Text="{Binding StatusMessage}" Margin="0,8,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                       Visibility="{Binding HasStatusMessage, Converter={StaticResource BoolToVis}}" />
+            <TextBox Text="{Binding DetailText, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="140" VerticalScrollBarVisibility="Auto"
+                     Margin="0,8,0,0" Visibility="{Binding ShowDetail, Converter={StaticResource BoolToVis}}" />
+        </StackPanel>
+    </DataTemplate>
+
+    <!-- 새 폰 페어링 -->
+    <DataTemplate DataType="{x:Type local:PairingPanelVm}">
+        <StackPanel>
+            <Button Content="{Binding PairText}" Command="{Binding StartCommand}" HorizontalAlignment="Left"
+                    Visibility="{Binding IsIdle, Converter={StaticResource BoolToVis}}" />
+            <StackPanel Visibility="{Binding IsActive, Converter={StaticResource BoolToVis}}">
+                <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+                <TextBox Text="{Binding CodeText, UpdateSourceTrigger=PropertyChanged}" local:DigitsOnly.IsEnabled="True" MaxLength="6"
+                         FontFamily="Consolas" FontSize="32" FontWeight="Bold" Width="240" HorizontalAlignment="Left" TextAlignment="Center" Margin="0,8,0,0"
+                         IsEnabled="{Binding CodeEnabled}"
+                         Visibility="{Binding ShowCode, Converter={StaticResource BoolToVis}}"
+                         local:DigitsOnly.EnterCommand="{Binding SubmitCommand}"
+                         AutomationProperties.AutomationId="pairing-code" />
+                <TextBlock Text="{Binding ErrorText}" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                           Visibility="{Binding ShowError, Converter={StaticResource BoolToVis}}" />
+                <TextBlock Text="{Binding TimeText}" Margin="0,6,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           Visibility="{Binding ShowTime, Converter={StaticResource BoolToVis}}" />
+                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                    <Button Content="{Binding ConfirmText}" Command="{Binding SubmitCommand}" Margin="0,0,8,0"
+                            Visibility="{Binding ShowCode, Converter={StaticResource BoolToVis}}" />
+                    <Button Content="{Binding RetryText}" Command="{Binding RetryCommand}" Margin="0,0,8,0"
+                            Visibility="{Binding ShowRetry, Converter={StaticResource BoolToVis}}" />
+                    <Button Content="{Binding CloseText}" Command="{Binding CloseCommand}" />
+                </StackPanel>
+            </StackPanel>
+        </StackPanel>
+    </DataTemplate>
+
+    <!-- 동글 펌웨어 업데이트 -->
+    <DataTemplate DataType="{x:Type local:FirmwarePanelVm}">
+        <StackPanel>
+            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+            <ProgressBar Minimum="0" Maximum="100" Value="{Binding Percent, Mode=OneWay}" Height="6" Margin="0,10,0,0"
+                         Visibility="{Binding ShowProgress, Converter={StaticResource BoolToVis}}" />
+            <TextBlock Text="{Binding PercentText}" Margin="0,4,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                       Visibility="{Binding ShowProgress, Converter={StaticResource BoolToVis}}" />
+            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                <Button Content="{Binding StartText}" Command="{Binding StartCommand}" Margin="0,0,8,0"
+                        Visibility="{Binding ShowStart, Converter={StaticResource BoolToVis}}" />
+                <Button Content="{Binding RetryText}" Command="{Binding RetryCommand}" Margin="0,0,8,0"
+                        Visibility="{Binding ShowRetry, Converter={StaticResource BoolToVis}}" />
+                <Button Content="{Binding CloseText}" Command="{Binding DismissCommand}"
+                        Visibility="{Binding ShowDismiss, Converter={StaticResource BoolToVis}}" />
+            </StackPanel>
+        </StackPanel>
+    </DataTemplate>
+
+    <!-- 폰 도우미 앱 받기 (QR) -->
+    <DataTemplate DataType="{x:Type local:QrPanelVm}">
+        <StackPanel>
+            <local:QrCodeView Matrix="{Binding Matrix}" Width="260" Height="260" HorizontalAlignment="Left" />
+            <TextBox Text="{Binding Url, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" Margin="0,10,0,0" />
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <Button Content="{Binding CopyText}" Command="{Binding CopyCommand}" />
+                <TextBlock Text="{Binding Feedback}" Margin="12,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+            <TextBlock Text="{Binding Steps}" TextWrapping="Wrap" Margin="0,12,0,0" />
+            <TextBlock Text="{Binding Optional}" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+        </StackPanel>
+    </DataTemplate>
+
+    <!-- 화면 크기 직접 입력 -->
+    <DataTemplate DataType="{x:Type local:CustomSizePanelVm}">
+        <StackPanel>
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="{Binding WidthLabel}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <TextBox Text="{Binding Width, UpdateSourceTrigger=LostFocus}" Width="90" AutomationProperties.AutomationId="custom-width" />
+                <TextBlock Text="{Binding HeightLabel}" VerticalAlignment="Center" Margin="20,0,8,0" />
+                <TextBox Text="{Binding Height, UpdateSourceTrigger=LostFocus}" Width="90" AutomationProperties.AutomationId="custom-height" />
+            </StackPanel>
+            <TextBlock Text="{Binding ErrorText}" Margin="0,6,0,0" Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                       Visibility="{Binding Invalid, Converter={StaticResource BoolToVis}}" />
+        </StackPanel>
+    </DataTemplate>
+
+    <!-- 폰 위치 (모니터 배치 그림) -->
+    <DataTemplate DataType="{x:Type local:PositionPanelVm}">
+        <local:PositionPanelView />
+    </DataTemplate>
+</ResourceDictionary>

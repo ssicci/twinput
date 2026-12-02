@@ -3,6 +3,36 @@
 Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `---` line and the Korean notes. `## [Unreleased]` collects the changes for the next release; `scripts/release.ps1 X.Y.Z` renames it to the new version and date. The app's update window (current language only) and the GitHub release notes show the entry as written (the app UI is available in Korean and English).
 버전마다 `## [X.Y.Z] - 날짜` 항목을 두고, 영문 설명 다음에 `---` 줄과 한글 설명을 씁니다. `## [Unreleased]`에는 다음 릴리스의 변경 내용을 모아 두고, `scripts/release.ps1 X.Y.Z`가 이를 새 버전과 날짜로 바꿉니다. 업데이트 창에는 현재 언어 부분만, GitHub 릴리스 노트에는 이 내용이 그대로 나옵니다.
 
+## [Unreleased]
+
+### Changed
+- **New settings window.** Left-clicking the tray icon now opens one settings window in the Windows 11 Settings style (Mica background, light/dark following Windows, navigation on the left, cards of settings on the right). Every setting and feature the tray menu and the separate windows used to hold is there, and **changes apply and are saved at once** (there is no Save or Cancel button):
+  - **Connection:** the status card (how the phone is connected, or the cause, the numbered steps, **Try again**, the pointer acceleration fix, **Open log file** and **Details**), **Pair a new phone** (with the passkey box, progress and errors on the card) and **Pause**.
+  - **Phone:** **Phone model** (list or **Custom size**), **Phone position** (drag the phone onto a free monitor edge) and **Keep phone screen on while connected** (USB cable connection only).
+  - **Dongle:** the firmware version and the update card (notes, progress, retry), and **Forget all…** for the paired phones.
+  - **Helper app:** the QR code and address for the phone helper app, and **Install over USB** (USB cable connection only).
+  - **Input:** sliders for the accidental entry guard (skipped ends, push distance, reset after pausing) and the emergency return key.
+  - **General:** language, Start with Windows, check for updates, **Advanced** (USB cable connection with its warning, turning off USB debugging on exit) and About (version, install folder, log, help).
+- The right-click menu of the tray icon is now short: **Open Twinput settings**, **Pause** / **Resume**, **Pair a new phone…** and **Exit**. Clicking a Windows notification opens the settings page it is about.
+- Pairing, the dongle firmware update and the other flows keep their rules: Twinput does not switch to the phone while pairing is open or the firmware is being written, closing the settings window closes an open pairing (a firmware update keeps going and shows its progress when the window is reopened), and the Twinput update still comes before a firmware update.
+- The old separate windows (connection help, pairing, firmware update, helper app QR, custom screen size, phone position) are gone; their contents are pages and cards of the settings window.
+- The settings window uses WPF-UI (MIT), listed in the third-party notices.
+
+---
+
+### 변경
+- **새 설정 창.** 트레이 아이콘을 왼쪽 클릭하면 Windows 11 설정 앱 모양의 설정 창 하나가 열립니다(Mica 배경, Windows를 따르는 밝게/어둡게, 왼쪽 내비게이션, 오른쪽 설정 카드). 지금까지 트레이 메뉴와 별도 창에 있던 모든 설정과 기능이 여기에 있고, **바꾸면 바로 적용되고 저장됩니다**(저장·취소 버튼이 없습니다).
+  - **연결:** 상태 카드(폰이 어떻게 연결되었는지, 또는 원인·번호가 붙은 해결 단계·**다시 시도**·포인터 가속 끄기·**로그 파일 열기**·**자세한 정보**), **새 폰 페어링**(번호 입력란·진행·오류가 카드 안에 나옵니다), **일시 정지**.
+  - **폰:** **폰 기종**(목록 또는 **직접 입력**), **폰 위치**(폰을 모니터의 빈 가장자리로 끌기), **연결된 동안 폰 화면 켜짐 유지**(USB 케이블 연결에서만).
+  - **동글:** 펌웨어 버전과 업데이트 카드(안내·진행률·다시 시도), 페어링된 폰을 지우는 **모두 지우기…**.
+  - **도우미 앱:** 폰 도우미 앱의 QR 코드와 주소, **USB로 설치**(USB 케이블 연결에서만).
+  - **입력:** 오진입 방지 슬라이더(제외할 양 끝, 밀어내는 거리, 멈추면 처음부터)와 비상 복귀 키.
+  - **일반:** 언어, Windows 시작 시 자동 실행, 업데이트 확인, **고급**(경고가 있는 USB 케이블 연결, 종료 시 USB 디버깅 끄기), 정보(버전, 설치 폴더, 로그, 도움말).
+- 트레이 아이콘의 오른쪽 클릭 메뉴는 짧아졌습니다: **Twinput 설정 열기**, **일시 정지** / **다시 시작**, **새 폰 페어링…**, **종료**. Windows 알림을 클릭하면 그 알림과 관련된 설정 페이지가 열립니다.
+- 페어링, 동글 펌웨어 업데이트 등의 규칙은 그대로입니다: 페어링이 열려 있거나 펌웨어를 쓰는 동안에는 폰 모드로 넘어가지 않고, 설정 창을 닫으면 열려 있는 페어링도 닫히며(펌웨어 업데이트는 계속되고 창을 다시 열면 진행률이 보입니다), Twinput 업데이트가 펌웨어 업데이트보다 먼저입니다.
+- 예전의 별도 창(연결 문제 안내, 페어링, 펌웨어 업데이트, 도우미 앱 QR, 화면 크기 직접 입력, 폰 위치)은 없어지고, 그 내용이 설정 창의 페이지와 카드가 되었습니다.
+- 설정 창은 WPF-UI(MIT)를 쓰며 제3자 소프트웨어 고지에 추가했습니다.
+
 ## [0.13.0] - 2026-12-02
 
 This release carries dongle firmware 0.4.1.

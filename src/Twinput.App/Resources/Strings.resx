@@ -232,4 +232,82 @@ Continue?</value></data>
   <data name="Firmware_ExitConfirm" xml:space="preserve"><value>The dongle is being updated. Exiting now interrupts it (you can try again later). Exit anyway?</value></data>
   <data name="Toast_FirmwareText" xml:space="preserve"><value>Dongle firmware update available: {0} → {1}</value></data>
   <data name="Toast_FirmwareOpen" xml:space="preserve"><value>Update…</value></data>
+  <data name="Page_Connection" xml:space="preserve"><value>Connection</value></data>
+  <data name="Page_Phone" xml:space="preserve"><value>Phone</value></data>
+  <data name="Page_Dongle" xml:space="preserve"><value>Dongle</value></data>
+  <data name="Page_Companion" xml:space="preserve"><value>Helper app</value></data>
+  <data name="Page_Input" xml:space="preserve"><value>Input</value></data>
+  <data name="Page_General" xml:space="preserve"><value>General</value></data>
+  <data name="Group_Status" xml:space="preserve"><value>Status</value></data>
+  <data name="Group_Pairing" xml:space="preserve"><value>Pairing</value></data>
+  <data name="Group_Control" xml:space="preserve"><value>Control</value></data>
+  <data name="Group_PhoneModel" xml:space="preserve"><value>Phone model</value></data>
+  <data name="Group_PhonePosition" xml:space="preserve"><value>Phone position</value></data>
+  <data name="Group_PhoneScreen" xml:space="preserve"><value>Phone screen</value></data>
+  <data name="Group_Firmware" xml:space="preserve"><value>Firmware</value></data>
+  <data name="Group_Pairings" xml:space="preserve"><value>Paired phones</value></data>
+  <data name="Group_Companion" xml:space="preserve"><value>Twinput Companion</value></data>
+  <data name="Group_Guard" xml:space="preserve"><value>Accidental entry guard</value></data>
+  <data name="Group_Hotkey" xml:space="preserve"><value>Return to the laptop</value></data>
+  <data name="Group_Appearance" xml:space="preserve"><value>Language and startup</value></data>
+  <data name="Group_Updates" xml:space="preserve"><value>Updates</value></data>
+  <data name="Group_Advanced" xml:space="preserve"><value>Advanced</value></data>
+  <data name="Group_About" xml:space="preserve"><value>About</value></data>
+  <data name="Card_Status" xml:space="preserve"><value>Connection status</value></data>
+  <data name="Card_Pair" xml:space="preserve"><value>Pair a new phone</value></data>
+  <data name="Card_Pair_Desc" xml:space="preserve"><value>The dongle only accepts new phones for 60 seconds after you start pairing.</value></data>
+  <data name="Card_Pause" xml:space="preserve"><value>Pause</value></data>
+  <data name="Card_Pause_Desc" xml:space="preserve"><value>Stops switching to the phone until you turn this off.</value></data>
+  <data name="Card_PhoneModel" xml:space="preserve"><value>Phone model</value></data>
+  <data name="Card_PhoneModel_Desc" xml:space="preserve"><value>The dongle cannot read the phone's screen size, so Twinput uses the size of the model you choose.</value></data>
+  <data name="Card_CustomSize" xml:space="preserve"><value>Custom screen size</value></data>
+  <data name="Card_PhonePosition" xml:space="preserve"><value>Where the phone sits</value></data>
+  <data name="Card_FirmwareVersion" xml:space="preserve"><value>Dongle firmware version</value></data>
+  <data name="Card_FirmwareVersion_New" xml:space="preserve"><value>An update is available: {0}</value></data>
+  <data name="Card_FirmwareVersion_UpToDate" xml:space="preserve"><value>Up to date</value></data>
+  <data name="Card_NoDongle" xml:space="preserve"><value>No Twinput dongle</value></data>
+  <data name="Card_NoDongle_Desc" xml:space="preserve"><value>Plug the Twinput dongle into a USB port of the laptop to see its firmware.</value></data>
+  <data name="Card_Forget_Desc" xml:space="preserve"><value>Removes every phone from the dongle. Also delete the dongle in each phone's Bluetooth settings.</value></data>
+  <data name="Card_Forget_Button" xml:space="preserve"><value>Forget all…</value></data>
+  <data name="Card_CompanionUsb" xml:space="preserve"><value>Install over USB</value></data>
+  <data name="Card_CompanionUsb_Desc" xml:space="preserve"><value>Installs the helper app through the USB cable connection.</value></data>
+  <data name="Card_CompanionUsb_Busy" xml:space="preserve"><value>Installing…</value></data>
+  <data name="Card_CompanionUsb_Update" xml:space="preserve"><value>Update</value></data>
+  <data name="Card_CompanionUsb_Install" xml:space="preserve"><value>Install</value></data>
+  <data name="Card_CompanionUsb_Installed" xml:space="preserve"><value>Installed</value></data>
+  <data name="Card_GuardCorner" xml:space="preserve"><value>Edge ends skipped</value></data>
+  <data name="Card_GuardCorner_Desc" xml:space="preserve"><value>Share of the phone edge at each end where crossing is ignored, so window buttons and the taskbar keep working.</value></data>
+  <data name="Card_GuardPush" xml:space="preserve"><value>Push distance</value></data>
+  <data name="Card_GuardPush_Desc" xml:space="preserve"><value>How far you must keep pushing past the screen edge before Twinput switches to the phone.</value></data>
+  <data name="Card_GuardPush_Value" xml:space="preserve"><value>{0:0} counts (about {1:0.0} mm)</value></data>
+  <data name="Card_GuardOff" xml:space="preserve"><value>Off</value></data>
+  <data name="Card_GuardIdle" xml:space="preserve"><value>Reset after pausing</value></data>
+  <data name="Card_GuardIdle_Desc" xml:space="preserve"><value>Pushing starts over if you stop for this long.</value></data>
+  <data name="Card_GuardReset" xml:space="preserve"><value>Reset to defaults</value></data>
+  <data name="Card_GuardReset_Desc" xml:space="preserve"><value>Restores the three values above.</value></data>
+  <data name="Card_GuardReset_Button" xml:space="preserve"><value>Reset</value></data>
+  <data name="Card_Hotkey" xml:space="preserve"><value>Emergency return</value></data>
+  <data name="Card_Hotkey_Desc" xml:space="preserve"><value>Press this at any time to return to the laptop immediately.</value></data>
+  <data name="Card_Language" xml:space="preserve"><value>Language</value></data>
+  <data name="Card_Language_Desc" xml:space="preserve"><value>Auto follows the Windows display language.</value></data>
+  <data name="Card_Autostart_Desc" xml:space="preserve"><value>Starts Twinput when you sign in to Windows.</value></data>
+  <data name="Card_Autostart_Dev" xml:space="preserve"><value>Works in the installed version only (this is a development run).</value></data>
+  <data name="Card_Autostart_Disabled" xml:space="preserve"><value>Turned off in Windows Settings (Apps → Startup). Turn this on to enable it again.</value></data>
+  <data name="Card_CheckUpdates_Button" xml:space="preserve"><value>Check now</value></data>
+  <data name="Card_About" xml:space="preserve"><value>Twinput version</value></data>
+  <data name="Card_About_Installed" xml:space="preserve"><value>Installed version</value></data>
+  <data name="Card_Open" xml:space="preserve"><value>Open</value></data>
+  <data name="Card_Help" xml:space="preserve"><value>Help</value></data>
+  <data name="Card_Help_Desc" xml:space="preserve"><value>Opens the Twinput page with the manual.</value></data>
+  <data name="Status_ViaDongle" xml:space="preserve"><value>Connected through the Twinput dongle (Bluetooth)</value></data>
+  <data name="Status_ViaUsb" xml:space="preserve"><value>Connected through the USB cable</value></data>
+  <data name="Custom_RangeError" xml:space="preserve"><value>Enter values between {0} and {1}.</value></data>
+  <data name="Position_Summary" xml:space="preserve"><value>Monitor {0}, {1} side</value></data>
+  <data name="Side_Right" xml:space="preserve"><value>right</value></data>
+  <data name="Side_Left" xml:space="preserve"><value>left</value></data>
+  <data name="Side_Top" xml:space="preserve"><value>top</value></data>
+  <data name="Side_Bottom" xml:space="preserve"><value>bottom</value></data>
+  <data name="Tray_OpenSettings" xml:space="preserve"><value>Open Twinput settings</value></data>
+  <data name="Tray_PauseItem" xml:space="preserve"><value>Pause</value></data>
+  <data name="Tray_Resume" xml:space="preserve"><value>Resume</value></data>
 </root>

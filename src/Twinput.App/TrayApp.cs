@@ -1,11 +1,17 @@
 using Twinput.App.Core;
 using Twinput.App.Native;
+using Twinput.App.Settings;
 using Twinput.Contracts;
 
 namespace Twinput.App;
 
-/// <summary>트레이 UI와 조립. 입력 훅·상태 기계·IPhoneLink 를 묶고, 종료 시 정리를 보장한다.</summary>
-internal sealed class TrayApp : ApplicationContext
+/// <summary>
+/// 트레이 UI와 조립. 입력 훅·상태 기계·IPhoneLink 를 묶고, 종료 시 정리를 보장한다.
+/// 트레이 아이콘을 왼쪽 클릭하면 설정 창(WPF, Windows 11 설정 앱 모양)이 열리고, 오른쪽 클릭하면 짧은 메뉴
+/// (설정 열기, 일시 정지/재개, 새 폰 페어링, 종료)가 뜬다. 모든 설정과 기능은 설정 창에 있다 (<see cref="SettingsViewModel"/>).
+/// 설정 창이 앱에게 부탁하는 일은 <see cref="ISettingsHost"/> 로 받는다.
+/// </summary>
+internal sealed class TrayApp : ApplicationContext, ISettingsHost
 {
     private readonly Control _ui = new();
     private readonly NotifyIcon _tray = new();
@@ -13,24 +19,19 @@ internal sealed class TrayApp : ApplicationContext
     private readonly ModeController _controller;
     private readonly InputInterceptor _interceptor;
     private readonly CancellationTokenSource _cts = new();
-    private readonly ToolStripMenuItem _pauseItem, _guideItem;
+    private readonly ToolStripMenuItem _openItem = new(), _pauseItem = new(), _pairItem = new(), _exitItem = new();
     private readonly ProblemNotifier _notifier = new(TimeSpan.FromSeconds(2));
     private readonly System.Windows.Forms.Timer _notifyTimer = new() { Interval = 500 };
     private readonly WindowsToast? _toast = WindowsToast.TryCreate();
     private readonly UpdateController _updates;
-    private readonly ToolStripMenuItem _checkUpdateItem;
     private readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 10_000 };
     private readonly SettingsStore _settings;
+    private readonly Autostart? _autostart;
+    private readonly SettingsViewModel _settingsVm;
+    private SettingsWindow? _settingsWindow;
     private bool _companionPresent, _companionAutoTried;
-    private GuideForm? _guide;
-    private TrayMenu? _trayMenu;
     private bool _companionBusy;
     private bool _paused, _shutdown, _problemShown;
-    private PhoneSlotForm? _slotForm;
-    private PairingForm? _pairingForm;
-    private CustomSizeForm? _customSizeForm;
-    private CompanionDownloadForm? _companionDownloadForm;
-    private FirmwareForm? _firmwareForm;
     private bool _firmwareBusy;
     private readonly EntryBlockers _blockers = new();
     private List<MonitorInfo> _monitors = new();
@@ -52,8 +53,7 @@ internal sealed class TrayApp : ApplicationContext
         var screen = new Win32Screen();
         _controller = new ModeController(_link, screen, settings.Guard);
         _controller.ModeChanged += mode => { Logger.Info($"모드 → {mode}"); RefreshTray(); };
-        _link.DongleFirmwareChanged += _ => PostUi(() => { _trayMenu?.RefreshAutostart(); MaybeNotifyFirmware(); });
-        _link.PairingChanged += _ => PostUi(() => _trayMenu?.RefreshAutostart());   // 동글이 페어링을 지원하는지·폰 수가 바뀌면 메뉴 항목을 다시 정한다
+        _link.DongleFirmwareChanged += _ => PostUi(MaybeNotifyFirmware);
         _link.StateChanged += s => PostUi(() => { Logger.Info($"링크 상태 → {s}"); _controller.OnLinkStateChanged(s); OnLinkChanged(); });
         _link.ExitRequested += y => PostUi(() => _controller.OnExitRequested(y));
         _link.DiagnosisChanged += d => PostUi(() => { Logger.Info($"진단 → {d.Problem} / {d.Warnings}"); OnLinkChanged(); });
@@ -61,66 +61,42 @@ internal sealed class TrayApp : ApplicationContext
         _updates = new UpdateController(new UpdateService(), settings, () => Shutdown(ExitReason.Update), () => _firmwareBusy);
         _settings = settings;
         _companionPresent = settings.CompanionPresent;
-        var autostart = _updates.LauncherPath is { } launcher ? new Autostart(launcher) : null;
-        TrayMenu? trayMenu = null;
-        _trayMenu = trayMenu = new TrayMenu($"Twinput v{AppInfo.Version}", _updates.IsInstalled, settings.Language,
-            () => OpenFolder(_updates.InstallDir),
-            () => autostart?.GetState() ?? AutostartState.Off,
-            () => ToggleAutostart(autostart, trayMenu!),
-            () => settings.DisableUsbDebuggingOnExit,
-            () => { settings.DisableUsbDebuggingOnExit = !settings.DisableUsbDebuggingOnExit; trayMenu!.RefreshAutostart(); },
-            () => _link.Companion,
-            () => _ = InstallCompanionAsync(),
-            () => _ = _updates.CheckAsync(manual: true), () => ShowGuide(), () => SetPaused(!_paused),
-            setting =>
-            {
-                settings.Language = setting;
-                trayMenu!.SetLanguageChecked(setting);
-                L.SetLanguage(setting);
-            },
-            ExitApp,
-            () => ShowSlotForm(firstTime: false),
-            () => settings.KeepScreenOn,
-            () => { KeepScreenOnOption.Toggle(_link, settings); trayMenu!.RefreshAutostart(); },
-            () => settings.UsbLinkEnabled,
-            () => ToggleUsbLink(),
-            () => _link.Pairing,
-            () => ShowPairing(),
-            () => _ = ForgetPairedPhonesAsync(),
-            () => settings.PhoneModelId,
-            id => ChoosePhoneModel(id),
-            () => ShowCompanionDownload(),
-            () => _link.DongleFirmware,
-            () => ShowFirmware());
-        // 언어가 바뀌면 메뉴, 툴팁, 열려 있는 창이 바로 바뀐다.
+        _autostart = _updates.LauncherPath is { } launcher ? new Autostart(launcher) : null;
+
+        _settingsVm = new SettingsViewModel(this);
+
+        // 오른쪽 클릭 메뉴: 설정 열기, 일시 정지/재개, 새 폰 페어링, 종료 (나머지는 모두 설정 창에 있다)
+        _openItem.Font = new Font(_openItem.Font, FontStyle.Bold);
+        _openItem.Click += (_, _) => OpenSettings();
+        _pauseItem.Click += (_, _) => SetPaused(!_paused);
+        _pairItem.Click += (_, _) => StartPairingFromMenu();
+        _exitItem.Click += (_, _) => ExitApp();
+        var strip = new ContextMenuStrip();
+        strip.Items.AddRange(new ToolStripItem[] { _openItem, _pauseItem, _pairItem, new ToolStripSeparator(), _exitItem });
+        strip.Opening += (_, _) => ApplyTrayLanguage();   // 열 때마다 현재 상태(일시 정지 체크, 페어링 가능 여부)를 다시 읽는다
+        if (_link is FakePhoneLink fake) AddFakeMenu(strip, fake);
+        _tray.ContextMenuStrip = strip;
+        ApplyTrayLanguage();
+
+        // 언어가 바뀌면 트레이 메뉴, 툴팁, 열려 있는 설정 창이 바로 바뀐다 (설정 창은 뷰모델이 스스로 다시 읽는다).
         L.Changed += () =>
         {
             Logger.Info("언어 → " + L.Lang);
-            trayMenu!.ApplyLanguage();
+            ApplyTrayLanguage();
             RefreshTray();
-            _guide?.ApplyLanguage();
-            _pairingForm?.ApplyLanguage();
-            _customSizeForm?.ApplyLanguage();
-            _companionDownloadForm?.ApplyLanguage();
-            _firmwareForm?.ApplyLanguage();
-            _slotForm?.ApplyLanguage();
             _updates.ApplyLanguage();
         };
-        _pauseItem = trayMenu.Pause;
-        _guideItem = trayMenu.Guide;
-        _checkUpdateItem = trayMenu.CheckUpdate;
-        if (_link is FakePhoneLink fake) AddFakeMenu(trayMenu, fake);
-        _tray.ContextMenuStrip = trayMenu.Strip;
+
         if (_toast != null)
             _toast.Activated += arg => PostUi(() =>
             {
                 Logger.Info("알림 클릭: " + arg);
                 if (arg == ToastXml.Retry) _ = _link.TryFixAsync(PhoneLinkFix.Retry);
-                else if (arg == ToastXml.Firmware) ShowFirmware();
-                else if (arg == ToastXml.Layout) ShowSlotForm(firstTime: true);
-                else ShowGuide(bringToFront: true);
+                else if (arg == ToastXml.Firmware) OpenSettings(SettingsPageId.Dongle);
+                else if (arg == ToastXml.Layout) OpenSettings(SettingsPageId.Phone);
+                else OpenSettings(SettingsPageId.Connection);   // 연결 문제 안내는 설정 창의 연결 페이지에 있다
             });
-        _tray.MouseDoubleClick += (_, e) => { if (e.Button == MouseButtons.Left && TrayStatus.HasIssue(_link.Diagnosis)) ShowGuide(); };
+        _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) OpenSettings(); };   // 왼쪽 클릭: 설정 창
         _tray.Visible = true;
         RefreshTray();
         Microsoft.Win32.SystemEvents.SessionEnding += OnSessionEnding;
@@ -128,10 +104,10 @@ internal sealed class TrayApp : ApplicationContext
         _notifyTimer.Tick += (_, _) => CheckNotify();
         _notifyTimer.Start();
 
-        // 시작 10초 뒤, 이후 6시간마다 확인한다. 폰 모드 중에는 창을 띄우지 않고 5분 뒤로 미룬다.
+        // 시작 10초 뒤, 이후 6시간마다 확인한다. 폰 모드나 동글 펌웨어를 쓰는 중에는 창을 띄우지 않고 5분 뒤로 미룬다.
         _updateTimer.Tick += (_, _) =>
         {
-            if (_controller.Mode == InputMode.Phone || _firmwareBusy) { _updateTimer.Interval = 5 * 60 * 1000; return; }   // 폰 모드나 동글 펌웨어를 쓰는 중에는 미룬다
+            if (_controller.Mode == InputMode.Phone || _firmwareBusy) { _updateTimer.Interval = 5 * 60 * 1000; return; }
             _updateTimer.Interval = 6 * 60 * 60 * 1000;
             _ = _updates.CheckAsync(manual: false);
         };
@@ -148,54 +124,126 @@ internal sealed class TrayApp : ApplicationContext
         PostUi(ShowLegacyNotice);
     }
 
-    /// <summary>옛 PhoneEdge 가 설치되어 있으면 이름이 바뀌었다는 안내를 한 번만 보여 준다 (실행 중이면 먼저 종료하라는 말도 함께).</summary>
-    /// <summary>
-    /// "USB 케이블 연결 사용" 토글. 켤 때는 USB 디버깅을 켜야 하고 일부 은행·보안 앱이 실행을 거부할 수 있다는 것을 먼저 확인받는다.
-    /// (MessageBox 는 모달 대화상자라 모달리스 창의 DialogResult 문제와 무관하다.)
-    /// </summary>
-    private void ToggleUsbLink()
-    {
-        bool enable = !_settings.UsbLinkEnabled;
-        if (enable && MessageBox.Show(L.T("Usb_Confirm"), "Twinput", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK)
-            return;
-        UsbLinkOption.Set(_link, _settings, enable);
-        Logger.Info("USB 케이블 연결 사용 → " + enable);
-        _trayMenu?.RefreshAutostart();
-        RefreshTray();
-        _guide?.Apply(_link.State, _link.Diagnosis);   // 열려 있는 안내 창의 단계도 바로 바꾼다
-    }
+    // ------------------------------------------------------------------ 설정 창
 
-    /// <summary>"새 폰 페어링…": 페어링 창을 열고 동글의 페어링을 60초간 연다. 이미 열려 있으면 앞으로 가져온다.</summary>
-    private void ShowPairing()
+    /// <summary>설정 창을 연다 (이미 열려 있으면 앞으로 가져온다). <paramref name="page"/> 가 있으면 그 페이지로 간다.</summary>
+    public void OpenSettings(SettingsPageId? page = null)
     {
-        if (_pairingForm is { IsDisposed: false })
+        if (_shutdown) return;
+        if (page is { } p) _settingsVm.Navigate(p);
+        if (_settingsWindow is { } open)
         {
-            _pairingForm.Activate();
+            if (open.WindowState == System.Windows.WindowState.Minimized) open.WindowState = System.Windows.WindowState.Normal;
+            open.Activate();
+            // 트레이 앱은 포커스를 뺏지 못하므로 잠깐 맨 위로 올렸다가 원래대로 둔다.
+            open.Topmost = true;
+            open.Topmost = false;
             return;
         }
-        _controller.EmergencyExit();
-        SetEntryBlocked("pairing", true);   // 창이 열려 있는 동안은 폰 모드에 들어가지 않는다 (키보드가 폰으로 가면 번호를 칠 수 없다)
-        var form = new PairingForm(_link);
-        _pairingForm = form;
-        form.FormClosed += (_, _) => { _pairingForm = null; SetEntryBlocked("pairing", false); };
-        form.Show();
-        form.TopMost = true;   // 트레이 앱이라 포커스를 못 얻을 수 있으므로 잠깐 위로 올린다
-        form.BeginInvoke(() => { if (!form.IsDisposed) form.TopMost = false; });
-        form.Activate();
-        _ = form.StartAsync();
+        var window = new SettingsWindow(_settingsVm);
+        _settingsWindow = window;
+        window.Closed += (_, _) => _settingsWindow = null;
+        System.Windows.Forms.Integration.ElementHost.EnableModelessKeyboardInterop(window);   // WinForms 메시지 루프 안에서도 Tab·Enter 가 동작한다
+        window.Show();
+        window.Activate();
     }
 
-    /// <summary>"동글의 페어링 모두 지우기…": 확인을 받고 지운다. 폰의 블루투스 설정에서도 직접 삭제해야 한다는 것을 알린다.</summary>
-    private async Task ForgetPairedPhonesAsync()
+    /// <summary>오른쪽 클릭 메뉴의 "새 폰 페어링…": 설정 창의 연결 페이지를 열고 페어링을 시작한다.</summary>
+    private void StartPairingFromMenu()
     {
-        if (MessageBox.Show(L.T("Forget_Confirm"), "Twinput", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK) return;
-        bool ok = false;
-        try { ok = await _link.ForgetPairedPhonesAsync(); }
-        catch (Exception ex) { Logger.Info("페어링 지우기 실패: " + ex.Message); }
-        Logger.Info("동글의 페어링 모두 지우기: " + (ok ? "완료" : "실패"));
-        _trayMenu?.RefreshAutostart();
-        MessageBox.Show(L.T(ok ? "Forget_Done" : "Forget_Failed"), "Twinput", MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+        OpenSettings(SettingsPageId.Connection);
+        if (_settingsVm.Pairing.StartCommand.CanExecute(null)) _settingsVm.Pairing.StartCommand.Execute(null);
     }
+
+    private void ApplyTrayLanguage()
+    {
+        _openItem.Text = L.T("Tray_OpenSettings");
+        _pauseItem.Text = L.T(_paused ? "Tray_Resume" : "Tray_PauseItem");
+        _pauseItem.Checked = _paused;
+        _pairItem.Text = L.T("Menu_PairPhone");
+        _pairItem.Available = _link.Pairing.Stage != PhonePairingStage.Unsupported;
+        _exitItem.Text = L.T("Menu_Exit");
+    }
+
+    // ------------------------------------------------------------------ ISettingsHost
+
+    IPhoneLink ISettingsHost.Link => _link;
+    SettingsStore ISettingsHost.Settings => _settings;
+    ModeController ISettingsHost.Controller => _controller;
+    bool ISettingsHost.Paused => _paused;
+    void ISettingsHost.SetPaused(bool paused) => SetPaused(paused);
+    void ISettingsHost.SetEntryBlocked(string reason, bool on) => SetEntryBlocked(reason, on);
+
+    void ISettingsHost.SetFirmwareBusy(bool busy)
+    {
+        _firmwareBusy = busy;
+        Logger.Info("동글 펌웨어 쓰기 " + (busy ? "시작" : "끝"));
+        RefreshTray();
+    }
+
+    bool ISettingsHost.Confirm(string textKey)
+        => MessageBox.Show(L.T(textKey), "Twinput", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) == DialogResult.OK;
+
+    void ISettingsHost.Notify(string textKey, bool warning)
+        => MessageBox.Show(L.T(textKey), "Twinput", MessageBoxButtons.OK, warning ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+
+    IReadOnlyList<MonitorInfo> ISettingsHost.GetMonitors()
+    {
+        try { _monitors = MonitorProvider.Current(); } catch (Exception ex) { Logger.Info("모니터 조회 실패: " + ex.Message); }
+        return _monitors;
+    }
+
+    ResolvedSlot? ISettingsHost.CurrentSlot => _controller.Slot;
+
+    void ISettingsHost.ApplySlot(SlotCandidate c)
+    {
+        _controller.EmergencyExit();
+        _monitors = MonitorProvider.Current();
+        _settings.SaveProfile(new LayoutProfile { Key = PhoneSlots.KeyOf(_monitors), Slot = PhoneSlots.ToSetting(c) });
+        _controller.Slot = c.ToResolved();
+        Logger.Info($"폰 자리 저장: {c.Side} {c.Span.Start}~{c.Span.End}");
+    }
+
+    void ISettingsHost.IdentifyMonitors() => IdentifyOverlay.Show(MonitorProvider.Current());
+
+    string ISettingsHost.VersionText => $"Twinput v{AppInfo.Version}";
+    bool ISettingsHost.IsInstalled => _updates.IsInstalled;
+    bool ISettingsHost.AppUpdateBusy => _updates.IsBusy;
+    AutostartState ISettingsHost.GetAutostart() => _autostart?.GetState() ?? AutostartState.Off;
+
+    void ISettingsHost.SetAutostart(bool on)
+    {
+        if (_autostart == null) return;
+        try
+        {
+            if (on) _autostart.Enable(); else _autostart.Disable();
+            Logger.Info("autostart → " + _autostart.GetState());
+        }
+        catch (Exception ex) { Logger.Info("autostart change failed: " + ex.Message); }
+    }
+
+    Task ISettingsHost.CheckForUpdatesAsync() => _updates.CheckAsync(manual: true);
+    void ISettingsHost.OpenInstallFolder() => OpenFolder(_updates.InstallDir);
+
+    void ISettingsHost.OpenLogFile()
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{Logger.FilePath}\"") { UseShellExecute = true }); }
+        catch (Exception ex) { Logger.Info("open log failed: " + ex.Message); }
+    }
+
+    void ISettingsHost.OpenHelp()
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(UpdateService.RepoUrl + "#readme") { UseShellExecute = true }); }
+        catch (Exception ex) { Logger.Info("open help failed: " + ex.Message); }
+    }
+
+    Task ISettingsHost.InstallCompanionAsync() => InstallCompanionAsync();
+    bool ISettingsHost.CompanionBusy => _companionBusy;
+
+    void ISettingsHost.CopyText(string text) => Clipboard.SetText(text);
+    void ISettingsHost.Post(Action action) => PostUi(action);
+
+    // ------------------------------------------------------------------ 동작
 
     /// <summary>폰 모드 진입을 막는 이유를 켜고 끈다 (이유가 하나라도 남아 있으면 막는다).</summary>
     private void SetEntryBlocked(string reason, bool on) => _controller.EntryBlocked = _blockers.Set(reason, on);
@@ -213,81 +261,13 @@ internal sealed class TrayApp : ApplicationContext
         _settings.FirmwareNoticeVersion = fw!.Bundled;
         Logger.Info($"동글 펌웨어 업데이트 알림: {fw.Installed} → {fw.Bundled}");
         if (_toast?.ShowFirmwarePrompt(fw.Installed, fw.Bundled) == true) return;
-        // Windows 알림을 쓸 수 없으면 트레이 풍선 알림으로, 클릭하면 창을 연다.
+        // Windows 알림을 쓸 수 없으면 트레이 풍선 알림으로, 클릭하면 설정 창의 동글 페이지를 연다.
         _tray.BalloonTipClicked -= OnFirmwareBalloonClicked;
         _tray.BalloonTipClicked += OnFirmwareBalloonClicked;
         _tray.ShowBalloonTip(10_000, L.T("Firmware_Title"), L.F("Toast_FirmwareText", fw.Installed ?? L.T("Firmware_VersionUnknown"), fw.Bundled ?? L.T("Firmware_VersionUnknown")), ToolTipIcon.Info);
     }
 
-    private void OnFirmwareBalloonClicked(object? sender, EventArgs e) => ShowFirmware();
-
-    /// <summary>"동글 펌웨어 업데이트…": 안내와 진행률이 있는 창을 연다. 앱 업데이트 중이면 먼저 끝내라고 알린다.</summary>
-    private void ShowFirmware()
-    {
-        if (_firmwareForm is { IsDisposed: false }) { _firmwareForm.Activate(); return; }
-        if (_updates.IsBusy)
-        {
-            MessageBox.Show(L.T("Firmware_WaitAppUpdate"), "Twinput", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
-        }
-        _controller.EmergencyExit();
-        var form = new FirmwareForm(_link, busy =>
-        {
-            _firmwareBusy = busy;
-            SetEntryBlocked("firmware", busy);   // 쓰는 동안(연결이 끊기는 동안)은 폰 모드에 들어가지 않는다
-            Logger.Info("동글 펌웨어 쓰기 " + (busy ? "시작" : "끝"));
-            _trayMenu?.RefreshAutostart();
-        });
-        _firmwareForm = form;
-        form.FormClosed += (_, _) => _firmwareForm = null;
-        form.Show();
-        form.TopMost = true;
-        form.BeginInvoke(() => { if (!form.IsDisposed) form.TopMost = false; });
-        form.Activate();
-    }
-
-    /// <summary>"폰 도우미 앱 받기…": 다운로드 주소의 QR 코드 창을 연다. 이미 열려 있으면 앞으로 가져온다.</summary>
-    private void ShowCompanionDownload()
-    {
-        if (_companionDownloadForm is { IsDisposed: false }) { _companionDownloadForm.Activate(); return; }
-        var form = new CompanionDownloadForm();
-        _companionDownloadForm = form;
-        form.FormClosed += (_, _) => _companionDownloadForm = null;
-        form.Show();
-        form.TopMost = true;   // 트레이 앱이라 포커스를 못 얻을 수 있으므로 잠깐 위로 올린다
-        form.BeginInvoke(() => { if (!form.IsDisposed) form.TopMost = false; });
-        form.Activate();
-    }
-
-    /// <summary>폰 기종을 고른다 (null: 선택 안 함, "custom": 직접 입력 창). 값은 저장하고 링크에 바로 넣는다.</summary>
-    private void ChoosePhoneModel(string? id)
-    {
-        if (id == PhoneModels.CustomId) { ShowCustomSizeForm(); return; }
-        ScreenSizeOption.Choose(_link, _settings, id);
-        Logger.Info("폰 기종 → " + (id ?? "선택 안 함"));
-        _trayMenu?.RefreshAutostart();
-    }
-
-    private void ShowCustomSizeForm()
-    {
-        if (_customSizeForm is { IsDisposed: false }) { _customSizeForm.Activate(); return; }
-        var form = new CustomSizeForm(_settings.CustomScreenSize);
-        _customSizeForm = form;
-        form.FormClosed += (_, _) =>
-        {
-            _customSizeForm = null;
-            if (form.Result is not { } size) return;
-            if (ScreenSizeOption.ChooseCustom(_link, _settings, size.Width, size.Height))
-            {
-                Logger.Info($"폰 화면 크기 직접 입력 → {size.Width}x{size.Height}");
-                _trayMenu?.RefreshAutostart();
-            }
-        };
-        form.Show();
-        form.TopMost = true;
-        form.BeginInvoke(() => { if (!form.IsDisposed) form.TopMost = false; });
-        form.Activate();
-    }
+    private void OnFirmwareBalloonClicked(object? sender, EventArgs e) => OpenSettings(SettingsPageId.Dongle);
 
     private void ShowLegacyNotice()
     {
@@ -303,7 +283,7 @@ internal sealed class TrayApp : ApplicationContext
     /// <summary>
     /// 폰 도우미 앱을 설치·업데이트한다. 처음 설치할 때는 무엇을 하는지 먼저 확인받는다.
     /// <paramref name="silent"/> 는 이미 설치된 앱의 자동 업데이트로, 확인 창과 결과 창을 띄우지 않는다
-    /// (실패하면 메뉴의 "업데이트…" 항목이 그대로 남아 직접 할 수 있다).
+    /// (실패하면 설정 창의 "업데이트" 버튼이 그대로 남아 직접 할 수 있다).
     /// </summary>
     private async Task InstallCompanionAsync(bool silent = false)
     {
@@ -314,14 +294,14 @@ internal sealed class TrayApp : ApplicationContext
             return;
 
         _companionBusy = true;
-        _trayMenu?.SetCompanionBusy(true);
+        _settingsVm.RefreshAll();
         bool ok = false;
         try { ok = await _link.TryFixAsync(PhoneLinkFix.InstallCompanion); }
         catch (Exception ex) { Logger.Info("companion install failed: " + ex.Message); }
         finally
         {
             _companionBusy = false;
-            _trayMenu?.SetCompanionBusy(false);
+            _settingsVm.RefreshAll();
         }
         Logger.Info((silent ? "companion auto-update: " : "companion install: ") + (ok ? "done" : "failed") + ", state " + _link.Companion);
         if (silent) return;
@@ -335,19 +315,7 @@ internal sealed class TrayApp : ApplicationContext
         catch (Exception ex) { Logger.Info("open folder failed: " + ex.Message); }
     }
 
-    private static void ToggleAutostart(Autostart? autostart, TrayMenu menu)
-    {
-        if (autostart == null) return;
-        try
-        {
-            if (autostart.GetState() == AutostartState.On) autostart.Disable(); else autostart.Enable();
-            Logger.Info("autostart → " + autostart.GetState());
-        }
-        catch (Exception ex) { Logger.Info("autostart change failed: " + ex.Message); }
-        menu.RefreshAutostart();
-    }
-
-    private static void AddFakeMenu(TrayMenu menu, FakePhoneLink fake)
+    private static void AddFakeMenu(ContextMenuStrip strip, FakePhoneLink fake)
     {
         var dev = new ToolStripMenuItem("(dev) Simulate problem");
         dev.DropDownItems.Add("Healthy", null, (_, _) => fake.SetDiagnosis(PhoneLinkProblem.None, fake.Diagnosis.Warnings));
@@ -367,13 +335,11 @@ internal sealed class TrayApp : ApplicationContext
             fake.SetDiagnosis(fake.Diagnosis.Problem, fake.Diagnosis.Warnings | PhoneLinkWarnings.PointerAcceleration));
         dev.DropDownItems.Add("No warnings", null, (_, _) => fake.SetDiagnosis(fake.Diagnosis.Problem, PhoneLinkWarnings.None));
         dev.DropDownItems.Add(new ToolStripSeparator());
-        dev.DropDownItems.Add(new ToolStripSeparator());
         dev.DropDownItems.Add("Pairing: phone shows a number (type 123456)", null, (_, _) => fake.SimulatePhoneStartsPairing());
         dev.DropDownItems.Add("Pairing: succeeds", null, (_, _) => fake.SimulatePairingResult(true));
         dev.DropDownItems.Add("Pairing: fails", null, (_, _) => fake.SimulatePairingResult(false));
         dev.DropDownItems.Add("Pairing: not supported", null, (_, _) => fake.SetPairingSupported(false));
         dev.DropDownItems.Add("Pairing: supported", null, (_, _) => fake.SetPairingSupported(true));
-        dev.DropDownItems.Add(new ToolStripSeparator());
         dev.DropDownItems.Add(new ToolStripSeparator());
         dev.DropDownItems.Add("Firmware: update available (0.2.1 → 0.3.0)", null, (_, _) => fake.SetFirmware(new DongleFirmware("0.2.1", "0.3.0", true, false)));
         dev.DropDownItems.Add("Firmware: up to date (0.3.0)", null, (_, _) => fake.SetFirmware(new DongleFirmware("0.3.0", "0.3.0", false, false)));
@@ -381,7 +347,7 @@ internal sealed class TrayApp : ApplicationContext
         dev.DropDownItems.Add("Firmware: next update fails", null, (_, _) => { fake.FirmwareUpdateFails = !fake.FirmwareUpdateFails; });
         dev.DropDownItems.Add(new ToolStripSeparator());
         dev.DropDownItems.Add("Disconnect (no diagnosis)", null, (_, _) => fake.SetConnected(false));
-        menu.InsertBeforeExit(dev);
+        strip.Items.Insert(strip.Items.Count - 2, dev);   // 종료 구분선 앞
     }
 
     private async Task StartLinkAsync()
@@ -408,9 +374,7 @@ internal sealed class TrayApp : ApplicationContext
             bool present = companion is CompanionState.Installed or CompanionState.NeedsUpdate;
             if (present != _companionPresent) { _companionPresent = present; _settings.CompanionPresent = present; }
         }
-        _trayMenu?.RefreshCompanion();
         RefreshTray();
-        _guide?.Apply(_link.State, _link.Diagnosis);
     }
 
     private void CheckNotify()
@@ -445,8 +409,8 @@ internal sealed class TrayApp : ApplicationContext
             }
             else
             {
-                ShowGuide(bringToFront: true);   // Windows 알림을 쓸 수 없으면 안내 창을 직접 띄운다
-                Logger.Info($"안내 창 표시: {problem}");
+                OpenSettings(SettingsPageId.Connection);   // Windows 알림을 쓸 수 없으면 설정 창의 연결 페이지를 직접 띄운다
+                Logger.Info($"설정 창(연결) 표시: {problem}");
             }
         }
     }
@@ -469,15 +433,16 @@ internal sealed class TrayApp : ApplicationContext
             Logger.Info($"모니터 구성 {_monitors.Count}개, 폰 자리 {sel.Slot.Side} {sel.Slot.SpanStart}~{sel.Slot.SpanEnd}"
                 + (sel.Migrated ? " (0.6 설정에서 이전)" : sel.NeedsGuidance ? " (처음 보는 구성)" : ""));
             if (sel.NeedsGuidance && _guidedKeys.Add(sel.Key)) AnnounceNewLayout();
+            _settingsVm.RefreshAll();
         }
         catch (Exception ex) { Logger.Info("배치 적용 실패: " + ex.Message); }
     }
 
-    /// <summary>처음 보는 구성: Windows 알림으로, 꺼져 있으면 설정 창을 바로 띄워 폰 위치를 정해 달라고 안내한다.</summary>
+    /// <summary>처음 보는 구성: Windows 알림으로, 꺼져 있으면 설정 창의 폰 페이지를 바로 띄워 폰 위치를 정해 달라고 안내한다.</summary>
     private void AnnounceNewLayout()
     {
         if (_toast?.ShowLayoutPrompt() == true) { Logger.Info("폰 위치 안내 알림 표시"); return; }
-        ShowSlotForm(firstTime: true);
+        OpenSettings(SettingsPageId.Phone);
     }
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs e) => PostUi(() =>
@@ -488,61 +453,15 @@ internal sealed class TrayApp : ApplicationContext
         _displayTimer.Start();         // 변경 알림이 연달아 오므로 잠잠해진 뒤 한 번만 다시 판정한다
     });
 
-    private void ShowSlotForm(bool firstTime)
-    {
-        if (_slotForm is { IsDisposed: false })
-        {
-            _slotForm.Activate();
-            return;
-        }
-        _controller.EmergencyExit();
-        _monitors = MonitorProvider.Current();
-        if (_monitors.Count == 0) return;
-        var form = new PhoneSlotForm(_monitors, _controller.Slot, firstTime);
-        _slotForm = form;
-        form.FormClosed += (_, _) =>
-        {
-            _slotForm = null;
-            if (form.DialogResult != DialogResult.OK || form.Result is not { } c) return;
-            _settings.SaveProfile(new LayoutProfile { Key = PhoneSlots.KeyOf(_monitors), Slot = PhoneSlots.ToSetting(c) });
-            _controller.Slot = c.ToResolved();
-            Logger.Info($"폰 자리 저장: {c.Side} {c.Span.Start}~{c.Span.End}");
-        };
-        form.Show();
-        form.TopMost = true;   // 트레이 앱이라 포커스를 못 얻을 수 있으므로 잠깐 위로 올린다
-        form.BeginInvoke(() => { if (!form.IsDisposed) form.TopMost = false; });
-        form.Activate();
-    }
-
-    private void ShowGuide() => ShowGuide(bringToFront: false);
-
-    private void ShowGuide(bool bringToFront)
-    {
-        if (_guide == null || _guide.IsDisposed)
-        {
-            _guide = new GuideForm(_link, () => _settings.UsbLinkEnabled);
-            _guide.FormClosed += (_, _) => _guide = null;
-            _guide.Show();
-        }
-        _guide.Apply(_link.State, _link.Diagnosis);
-        if (bringToFront)
-        {
-            // 백그라운드 앱은 포커스를 뺏을 수 없으므로 잠깐 TopMost 로 맨 위에 올린 뒤 원래대로 둔다.
-            if (_guide.WindowState == FormWindowState.Minimized) _guide.WindowState = FormWindowState.Normal;
-            _guide.TopMost = true;
-            var g = _guide;
-            g.BeginInvoke(() => { if (!g.IsDisposed) g.TopMost = false; });
-        }
-        _guide.Activate();
-    }
-
     private void SetPaused(bool paused)
     {
+        if (_paused == paused) return;
         _paused = paused;
-        _pauseItem.Checked = paused;
         _controller.Enabled = !paused;
         Logger.Info(paused ? "paused" : "resumed");
+        ApplyTrayLanguage();
         RefreshTray();
+        _settingsVm.RefreshAll();
     }
 
     private void RefreshTray()
@@ -551,7 +470,7 @@ internal sealed class TrayApp : ApplicationContext
         var kind = TrayStatus.SelectIcon(_paused, _controller.Mode, _link.State, d);
         _tray.Icon = TrayIcons.Get(kind, TrayIcons.TraySize);
         _tray.Text = TrayStatus.Tooltip(kind, d);
-        _guideItem.Enabled = TrayStatus.HasIssue(d);
+        _settingsVm.RefreshAll();   // 열려 있는 설정 창의 상태 카드도 바로 바뀐다
     }
 
     private void ExitApp()
@@ -571,6 +490,7 @@ internal sealed class TrayApp : ApplicationContext
         _shutdown = true;
         try { Microsoft.Win32.SystemEvents.SessionEnding -= OnSessionEnding; } catch { }
         try { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; _displayTimer.Stop(); } catch { }
+        try { _settingsWindow?.Close(); _settingsVm.Dispose(); } catch { }
         try { _controller.EmergencyExit(); } catch { }
         try { _interceptor.Dispose(); } catch { }
         DisableUsbDebuggingOnExit(reason);   // 링크를 정리하기 전에 (폰이 아직 연결된 동안) 한다

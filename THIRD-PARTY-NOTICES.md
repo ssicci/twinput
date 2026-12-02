@@ -24,6 +24,14 @@ Used for installation and automatic updates.
 - Source: https://github.com/velopack/velopack
 - License: MIT
 
+## WPF-UI (MIT License)
+
+Used for the settings window (the Windows 11 Settings look: Mica background, light/dark theme and the controls).
+
+- Copyright: Copyright (c) 2021-2025 Leszek Pomianowski and WPF UI Contributors
+- Source: https://github.com/lepoco/wpfui
+- License: MIT
+
 ## QRCoder (MIT License)
 
 Used to draw the QR code that lets you download the phone helper app (**Get phone helper app…**).

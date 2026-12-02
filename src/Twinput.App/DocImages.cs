@@ -23,14 +23,63 @@ internal static class DocImages
             Directory.CreateDirectory(d);
             TrayIconSheet(Path.Combine(d, "tray-icons.png"), lang);
             TrayMenuImage(Path.Combine(d, "tray-menu.png"));
-            GuideImage(Path.Combine(d, "guide-debugging-off.png"), PhoneLinkProblem.DebuggingOff, PhoneLinkWarnings.None);
-            GuideImage(Path.Combine(d, "guide-unauthorized.png"), PhoneLinkProblem.Unauthorized, PhoneLinkWarnings.PointerAcceleration);
             UpdateImage(Path.Combine(d, "update-window.png"));
-            PairingImage(Path.Combine(d, "pairing.png"));
-            CaptureForm(new CompanionDownloadForm(_ => { }), Path.Combine(d, "companion-download.png"));
-            FirmwareImage(Path.Combine(d, "firmware-update.png"));
-            PhoneSlotImage(Path.Combine(d, "phone-position.png"));
+            SettingsImages(d);
         }
+    }
+
+    /// <summary>
+    /// 설정 창의 페이지마다 이미지를 만든다 (가짜 호스트·예시 데이터). 창을 화면에 띄우지 않고 비트맵으로 그리므로
+    /// 사용자의 실제 화면은 찍히지 않는다. Mica 대신 테마 배경색을 깐다.
+    /// </summary>
+    private static void SettingsImages(string d)
+    {
+        string tmp = Path.Combine(Path.GetTempPath(), "twinput-docs-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmp);
+        try
+        {
+            var fake = new FakePhoneLink(_ => { });
+            fake.SetFirmware(new DongleFirmware("0.2.1", "0.3.0", true, false));
+            fake.StartAsync(default).GetAwaiter().GetResult();   // 연결된 상태 (가짜 폰)
+            var host = new Settings.FakeSettingsHost(Path.Combine(tmp, "settings.json"), fake) { Version = "Twinput v0.13.0" };
+            host.Settings.ChoosePhoneModel("z-fold7-unfolded");
+            host.Settings.UsbLinkEnabled = false;
+            using var vm = new Settings.SettingsViewModel(host);
+            var window = new Settings.SettingsWindow(vm);
+            window.Show();   // 화면 밖으로 보내 사용자 화면에 보이지 않게 한다
+            window.Left = -20000; window.Top = -20000;
+            Application.DoEvents();
+
+            SavePage(window, Settings.SettingsPageId.Connection, Path.Combine(d, "settings-connection.png"));
+            fake.SetDiagnosis(PhoneLinkProblem.DongleNotConnected, PhoneLinkWarnings.PointerAcceleration);   // 문제가 있는 연결 페이지
+            Application.DoEvents();
+            SavePage(window, Settings.SettingsPageId.Connection, Path.Combine(d, "settings-problem.png"));
+            fake.SetDiagnosis(PhoneLinkProblem.None, PhoneLinkWarnings.None);
+            vm.Pairing.StartAsync().GetAwaiter().GetResult();
+            fake.SimulatePhoneStartsPairing();
+            Application.DoEvents();
+            SavePage(window, Settings.SettingsPageId.Connection, Path.Combine(d, "settings-pairing.png"));
+            vm.Pairing.Close();
+            SavePage(window, Settings.SettingsPageId.Phone, Path.Combine(d, "settings-phone.png"));
+            SavePage(window, Settings.SettingsPageId.Dongle, Path.Combine(d, "settings-dongle.png"));
+            SavePage(window, Settings.SettingsPageId.Companion, Path.Combine(d, "settings-companion.png"));
+            SavePage(window, Settings.SettingsPageId.Input, Path.Combine(d, "settings-input.png"));
+            SavePage(window, Settings.SettingsPageId.General, Path.Combine(d, "settings-general.png"));
+            SavePage(window, Settings.SettingsPageId.Phone, Path.Combine(d, "settings-phone-dark.png"), dark: true);   // 어두운 테마
+            window.Close();
+        }
+        finally { try { Directory.Delete(tmp, true); } catch { } }
+    }
+
+    private static void SavePage(Settings.SettingsWindow window, Settings.SettingsPageId page, string path, bool dark = false)
+    {
+        var bmp = window.Render(page, height: 0, dark: dark);   // 높이는 내용에 맞춘다 (긴 페이지가 잘리지 않게)
+        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+        using (var fs = File.Create(path)) encoder.Save(fs);
+        long kb = new FileInfo(path).Length / 1024;
+        Console.WriteLine($"{path} ({bmp.PixelWidth}x{bmp.PixelHeight}, {kb} KB)");
+        if (kb > 250) Console.WriteLine("  warning: over 250 KB");
     }
 
     private static void Save(Bitmap bmp, string path)
@@ -55,45 +104,6 @@ internal static class DocImages
         form.Dispose();
     }
 
-    /// <summary>폰 위치 설정 창. 가짜 모니터 배치(노트북 + 큰 외부 모니터 2개, 외부 모니터 하나는 위로 어긋남)를 쓴다.</summary>
-    private static void PhoneSlotImage(string path)
-    {
-        var monitors = new List<MonitorInfo>
-        {
-            new("DOC0001", new ScreenRect(0, 360, 1920, 1440)),         // 노트북
-            new("DOC0002", new ScreenRect(1920, 0, 4480, 1440)),        // 외부 모니터
-            new("DOC0003", new ScreenRect(4480, 0, 7040, 1440)),
-        };
-        var slot = new SlotCandidate(monitors[0], PhoneSide.Left, new Span(360, 1440)).ToResolved();
-        CaptureForm(new PhoneSlotForm(monitors, slot), path);
-    }
-
-    /// <summary>동글 펌웨어 업데이트 창: 시작 전 안내 화면 (가짜 링크, 예시 버전).</summary>
-    private static void FirmwareImage(string path)
-    {
-        var fake = new FakePhoneLink(_ => { });
-        fake.SetFirmware(new DongleFirmware("0.2.1", "0.3.0", true, false));
-        CaptureForm(new FirmwareForm(fake), path);
-    }
-
-    /// <summary>페어링 창: 폰이 보여 준 번호를 입력하는 화면 (가짜 링크, 예시 번호).</summary>
-    private static void PairingImage(string path)
-    {
-        var fake = new FakePhoneLink(_ => { });
-        var form = new PairingForm(fake);
-        form.Apply(new PhonePairing(PhonePairingStage.WaitingForPasskey, "Twinput", null, DateTimeOffset.UtcNow.AddSeconds(47), 1));
-        form.SetCodeText("482915");   // 예시 번호
-        form.CodeBox.TabStop = false;   // 캡처에서 입력란이 처음 포커스를 받아 전체 선택(파란 배경)되지 않게 한다
-        CaptureForm(form, path);
-    }
-
-    private static void GuideImage(string path, PhoneLinkProblem problem, PhoneLinkWarnings warnings)
-    {
-        var fake = new FakePhoneLink(_ => { });
-        fake.SetDiagnosis(problem, warnings);
-        CaptureForm(new GuideForm(fake), path);
-    }
-
     /// <summary>예시 버전과 영문+한글 병기 노트 (CHANGELOG.md 형식과 같다).</summary>
     private const string SampleNotes = """
         Example release notes.
@@ -115,16 +125,16 @@ internal static class DocImages
         CaptureForm(form, path);
     }
 
+    /// <summary>오른쪽 클릭 메뉴 (설정 열기, 일시 정지, 새 폰 페어링, 종료).</summary>
     private static void TrayMenuImage(string path)
     {
-        var menu = new TrayMenu("Twinput v0.4.0", installed: true, Language.Auto, () => { }, () => AutostartState.On, () => { },
-            () => true, () => { },
-            () => CompanionState.NotInstalled, () => { },
-            () => { }, () => { }, () => { }, _ => { }, () => { }, usbLinkEnabled: () => false,   // 기본(동글) 상태: USB 전용 항목은 숨겨진다
-            pairing: () => new PhonePairing(PhonePairingStage.Closed, "Twinput", null, null, 1), phoneModel: () => "z-fold7-unfolded",
-            firmware: () => new DongleFirmware("0.2.1", "0.3.0", true, false));   // 업데이트가 있는 상태: "동글 펌웨어 업데이트…" 항목이 보인다
-        menu.Guide.Enabled = true;
-        var strip = menu.Strip;
+        var strip = new ContextMenuStrip();
+        var open = new ToolStripMenuItem(L.T("Tray_OpenSettings")) { Font = new Font(SystemFonts.MenuFont!, FontStyle.Bold) };
+        strip.Items.AddRange(new ToolStripItem[]
+        {
+            open, new ToolStripMenuItem(L.T("Tray_PauseItem")), new ToolStripMenuItem(L.T("Menu_PairPhone")),
+            new ToolStripSeparator(), new ToolStripMenuItem(L.T("Menu_Exit")),
+        });
         strip.CreateControl();
         strip.Size = strip.PreferredSize;
         using var inner = new Bitmap(strip.Width, strip.Height);

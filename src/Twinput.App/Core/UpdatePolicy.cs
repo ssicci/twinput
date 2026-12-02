@@ -152,6 +152,15 @@ public sealed class SettingsStore
     }
 
     /// <summary>오진입 방지 값: settings.json 에서 바꾼 값이 있으면 그것(허용 범위로 맞춤), 없으면 기본값.</summary>
+    /// <summary>오진입 방지 값을 저장한다 (설정 창의 슬라이더). 허용 범위로 맞춘 값을 쓴다.</summary>
+    public void SetGuard(EntryGuard guard)
+    {
+        var g = guard.Clamped();
+        var d = Read();
+        d.EntryGuard = new EntryGuardData { CornerRatio = g.CornerRatio, PushCounts = g.PushCounts, IdleResetMs = g.IdleResetMs };
+        Write(d);
+    }
+
     public EntryGuard Guard
     {
         get
