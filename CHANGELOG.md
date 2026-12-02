@@ -3,13 +3,17 @@
 Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `---` line and the Korean notes. `## [Unreleased]` collects the changes for the next release; `scripts/release.ps1 X.Y.Z` renames it to the new version and date. The app's update window (current language only) and the GitHub release notes show the entry as written (the app UI is available in Korean and English).
 버전마다 `## [X.Y.Z] - 날짜` 항목을 두고, 영문 설명 다음에 `---` 줄과 한글 설명을 씁니다. `## [Unreleased]`에는 다음 릴리스의 변경 내용을 모아 두고, `scripts/release.ps1 X.Y.Z`가 이를 새 버전과 날짜로 바꿉니다. 업데이트 창에는 현재 언어 부분만, GitHub 릴리스 노트에는 이 내용이 그대로 나옵니다.
 
-## [Unreleased]
+## [0.13.0] - 2026-12-02
+
+This release carries dongle firmware 0.4.1.
 
 ### Added
 - **Dongle firmware update**: every Twinput release carries the firmware for the Twinput dongle. When the plugged-in dongle has an older version, Twinput shows a notification once per version ("Dongle firmware X → Y update available") and the tray menu shows **Update dongle firmware… (X → Y)**; without an update the item just shows the current version (**Dongle firmware X**) and is hidden when no dongle is plugged in. The update window first explains that it takes about a minute, that the phone cannot be controlled meanwhile, that the dongle must not be unplugged and that pairings are kept; **Start update** shows the progress, then the new version. If it fails or is interrupted, **Try again** repeats it. While it writes, the window cannot be closed and Twinput does not switch to the phone, connection-problem notifications are not shown, and exiting Twinput asks for confirmation.
 - Order with Twinput's own update: the Twinput update comes first (the firmware comes with it). The firmware notification and window wait while Twinput is checking for, downloading or showing an update, and a Twinput update waits while the dongle is being written.
 
 ---
+
+이 릴리스에는 동글 펌웨어 0.4.1이 들어 있습니다.
 
 ### 추가
 - **동글 펌웨어 업데이트**: Twinput 릴리스마다 Twinput 동글용 펌웨어가 들어 있습니다. 꽂혀 있는 동글의 버전이 더 낮으면 버전마다 한 번 알림("동글 펌웨어 X → Y 업데이트가 있습니다")을 보여 주고, 트레이 메뉴에 **동글 펌웨어 업데이트… (X → Y)**가 나타납니다. 업데이트가 없으면 같은 항목이 현재 버전(**동글 펌웨어 X**)만 보여 주고, 동글이 꽂혀 있지 않으면 숨겨집니다. 업데이트 창은 먼저 1분 정도 걸리고, 그동안 폰을 조작할 수 없으며, 동글을 뽑지 말아야 하고, 페어링은 유지된다는 것을 알려 줍니다. **업데이트 시작**을 누르면 진행률을 보여 주고 끝나면 새 버전을 표시합니다. 실패하거나 중간에 끊겼다면 **다시 시도**로 반복할 수 있습니다. 쓰는 동안에는 창을 닫을 수 없고 Twinput이 폰 모드로 넘어가지 않으며 연결 문제 알림도 내지 않고, Twinput을 종료하려 하면 확인을 받습니다.
