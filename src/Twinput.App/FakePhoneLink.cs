@@ -97,6 +97,43 @@ public sealed class FakePhoneLink : IPhoneLink
     public void SetPairingSupported(bool supported)
         => SetPairing(supported ? new PhonePairing(PhonePairingStage.Closed, "Twinput", null, null, 1) : PhonePairing.Unsupported);
 
+    // ---- 동글 펌웨어 흉내 (개발용) ----
+    private DongleFirmware? _firmware;
+    public DongleFirmware? DongleFirmware => _firmware;
+    public event Action<DongleFirmware?>? DongleFirmwareChanged;
+    /// <summary>true 면 다음 업데이트가 중간에 실패한다 (개발 메뉴에서 켜고 끈다).</summary>
+    public bool FirmwareUpdateFails { get; set; }
+
+    /// <summary>개발 메뉴용: 동글 펌웨어 상태를 바꾼다 (null: 동글 없음).</summary>
+    public void SetFirmware(DongleFirmware? fw)
+    {
+        _firmware = fw;
+        _log($"[fake] 동글 펌웨어 → {(fw == null ? "없음" : $"{fw.Installed} / 앱 {fw.Bundled} / 업데이트 {fw.UpdateAvailable}")}");
+        DongleFirmwareChanged?.Invoke(fw);
+    }
+
+    public async Task<bool> UpdateDongleFirmwareAsync(IProgress<double>? progress, CancellationToken cancellationToken)
+    {
+        if (_firmware is not { } fw) return false;
+        SetFirmware(fw with { Updating = true });
+        try
+        {
+            for (int i = 1; i <= 20; i++)
+            {
+                await Task.Delay(150, cancellationToken);
+                progress?.Report(i / 20.0);
+                if (FirmwareUpdateFails && i == 12) { SetFirmware(fw with { Updating = false }); return false; }
+            }
+            SetFirmware(new DongleFirmware(fw.Bundled, fw.Bundled, false, false));
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            SetFirmware(fw with { Updating = false });
+            return false;
+        }
+    }
+
     private (int Width, int Height)? _chosenScreenSize;
     public (int Width, int Height)? ChosenScreenSize
     {

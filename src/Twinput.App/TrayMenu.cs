@@ -23,6 +23,8 @@ internal sealed class TrayMenu
     public ToolStripMenuItem KeepScreenOnItem { get; }
     public ToolStripMenuItem UsbLinkItem { get; }
     public ToolStripMenuItem CompanionDownloadItem { get; }
+    public ToolStripMenuItem FirmwareItem { get; }
+    private readonly Func<DongleFirmware?> _firmware;
     public ToolStripMenuItem PairItem { get; }
     public ToolStripMenuItem ForgetPairedItem { get; }
     public ToolStripMenuItem PhoneModelMenu { get; }
@@ -50,7 +52,7 @@ internal sealed class TrayMenu
         Func<bool>? usbLinkEnabled = null, Action? onToggleUsbLink = null,
         Func<PhonePairing>? pairing = null, Action? onPair = null, Action? onForgetPaired = null,
         Func<string?>? phoneModel = null, Action<string?>? onPhoneModel = null,
-        Action? onCompanionDownload = null)
+        Action? onCompanionDownload = null, Func<DongleFirmware?>? firmware = null, Action? onFirmware = null)
     {
         _autostartState = autostartState;
         _versionText = versionText;
@@ -65,6 +67,8 @@ internal sealed class TrayMenu
         _phoneModel = phoneModel ?? (() => null);
         PairItem = new ToolStripMenuItem(null, null, (_, _) => onPair?.Invoke());
         CompanionDownloadItem = new ToolStripMenuItem(null, null, (_, _) => onCompanionDownload?.Invoke());
+        _firmware = firmware ?? (() => null);
+        FirmwareItem = new ToolStripMenuItem(null, null, (_, _) => onFirmware?.Invoke());
         ForgetPairedItem = new ToolStripMenuItem(null, null, (_, _) => onForgetPaired?.Invoke());
         PhoneModelMenu = new ToolStripMenuItem();
         _modelNone = new ToolStripMenuItem(null, null, (_, _) => onPhoneModel?.Invoke(null));
@@ -111,6 +115,7 @@ internal sealed class TrayMenu
         Strip.Items.Add(DisableDebuggingItem);
         Strip.Items.Add(ForgetPairedItem);
         Strip.Items.Add(CompanionItem);
+        Strip.Items.Add(FirmwareItem);   // 동글이 있을 때만: 현재 버전(회색)이거나 업데이트 항목
         Strip.Items.Add(CompanionDownloadItem);   // USB 연결이 꺼져 있어도 항상 보인다 (동글 사용자의 설치 경로)
         Strip.Items.Add(Language);
         Strip.Items.Add(new ToolStripSeparator());
@@ -132,6 +137,15 @@ internal sealed class TrayMenu
         // USB 전용 항목은 USB 케이블 연결이 꺼져 있으면 숨긴다 (기본 연결은 동글이다).
         bool usb = _usbLink();
         UsbLinkItem.Checked = usb;
+        var fwModel = FirmwareMenuModel.For(_firmware());
+        FirmwareItem.Available = fwModel.Visible;
+        FirmwareItem.Enabled = fwModel.Enabled;
+        FirmwareItem.Text = fwModel.TextKey switch
+        {
+            "Menu_FirmwareUpdate" => L.F("Menu_FirmwareUpdate", fwModel.Installed ?? L.T("Firmware_VersionUnknown"), fwModel.Bundled ?? L.T("Firmware_VersionUnknown")),
+            "Menu_FirmwareUnknown" => L.T("Menu_FirmwareUnknown"),
+            _ => L.F("Menu_FirmwareCurrent", fwModel.Installed ?? ""),
+        };
         // 페어링 항목은 동글이 페어링을 지원할 때만 (USB 전용·동글 없음이면 숨김). 지운 뒤에는(폰 0대) "모두 지우기"도 숨긴다.
         var pairing = _pairing();
         bool pairSupported = pairing.Stage != PhonePairingStage.Unsupported;
@@ -171,6 +185,7 @@ internal sealed class TrayMenu
         AutostartItem.Text = L.T("Menu_Autostart") + (_installed ? "" : L.T("Menu_AutostartDevNote"));
         PairItem.Text = L.T("Menu_PairPhone");
         CompanionDownloadItem.Text = L.T("Menu_CompanionDownload");
+        RefreshAutostart();   // 펌웨어 항목 문구는 현재 언어로 다시 만든다
         ForgetPairedItem.Text = L.T("Menu_ForgetPaired");
         PhoneModelMenu.Text = L.T("Menu_PhoneModel");
         _modelNone.Text = L.T("Menu_PhoneModelNone");

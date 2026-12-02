@@ -179,6 +179,17 @@ If the phone cannot connect for a few seconds, Twinput shows a Windows notificat
 
 ## Updates
 
+### Dongle firmware updates
+
+Every Twinput release carries the firmware for the Twinput dongle. When the plugged-in dongle has an older version, Twinput shows a notification once ("Dongle firmware 0.2.1 → 0.3.0 update available"; the same version is not announced again) and the tray menu shows **Update dongle firmware… (0.2.1 → 0.3.0)**. Without an update the same item just shows the current version (**Dongle firmware 0.3.0**) and is greyed out; it is hidden when no dongle is plugged in.
+
+![The dongle firmware update window: current and new version, and what to expect](docs/images/en/firmware-update.png)
+
+- The window tells you first: the update takes about a minute, the phone cannot be controlled during that time, do not unplug the dongle, and your paired phones are kept. Then **Start update** writes the firmware and shows the progress. You cannot close the window while it writes, and Twinput does not switch to the phone either.
+- When it is done the window shows the new version, the dongle restarts and the phone reconnects by itself.
+- If it fails or is interrupted (for example the dongle was unplugged), choose **Try again**: the update can be repeated at any time, and pairings are not lost.
+- Twinput's own update comes first: the firmware comes with the new Twinput, so the notification and the firmware window wait until a Twinput update (checking, downloading, or its window) is finished, and a Twinput update waits while the dongle is being written (the app restarts for an update, which would interrupt the write).
+
 Twinput checks GitHub for a new release 10 seconds after it starts and every 6 hours (not while you are in phone mode). You can also choose **Check for updates** in the tray menu. Only stable releases are offered, never pre-releases.
 
 ![Update window: "A new version 0.2.0 is available (current 0.1.0)" with release notes in English and Korean and the buttons Update now, Later, Skip this version](docs/images/en/update-window.png)

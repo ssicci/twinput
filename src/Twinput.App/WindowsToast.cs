@@ -97,6 +97,26 @@ internal sealed class WindowsToast
         }
     }
 
+    /// <summary>동글 펌웨어 업데이트 알림. 알림이 꺼져 있거나 실패하면 false (호출자가 풍선 알림으로 알린다).</summary>
+    public bool ShowFirmwarePrompt(string? installed, string? bundled)
+    {
+        try
+        {
+            if (_notifier.Setting != NotificationSetting.Enabled) return false;
+            var doc = new XmlDocument();
+            doc.LoadXml(ToastXml.ForFirmware(installed, bundled));
+            var toast = new ToastNotification(doc) { Tag = "firmware", Group = Group };
+            toast.Activated += (_, e) => Activated?.Invoke((e as ToastActivatedEventArgs)?.Arguments ?? ToastXml.Firmware);
+            _notifier.Show(toast);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Logger.Info("펌웨어 알림 실패: " + ex.Message);
+            return false;
+        }
+    }
+
     /// <summary>문제가 풀리면 알림 센터에 남은 문제 알림을 지운다.</summary>
     public void ClearProblem()
     {

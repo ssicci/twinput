@@ -213,4 +213,23 @@ Continue?</value></data>
 2. The first time, Android asks you to allow installing apps from this source ("Install unknown apps"): allow it for the browser or camera app you used, then install.
 3. Open Twinput Companion and allow the "Nearby devices" permission.</value></data>
   <data name="CompanionDl_Optional" xml:space="preserve"><value>The helper app is optional. Install it for exact cursor crossing when you rotate or fold the phone.</value></data>
+  <data name="Menu_FirmwareCurrent" xml:space="preserve"><value>Dongle firmware {0}</value></data>
+  <data name="Menu_FirmwareUnknown" xml:space="preserve"><value>Dongle firmware (version unknown)</value></data>
+  <data name="Menu_FirmwareUpdate" xml:space="preserve"><value>Update dongle firmware… ({0} → {1})</value></data>
+  <data name="Firmware_Title" xml:space="preserve"><value>Update dongle firmware</value></data>
+  <data name="Firmware_VersionUnknown" xml:space="preserve"><value>unknown</value></data>
+  <data name="Firmware_Versions" xml:space="preserve"><value>Current: {0}    New: {1}</value></data>
+  <data name="Firmware_VersionDone" xml:space="preserve"><value>Dongle firmware: {0}</value></data>
+  <data name="Firmware_Intro" xml:space="preserve"><value>This writes the new firmware to the Twinput dongle. It takes about a minute. During that time the phone cannot be controlled, so do not unplug the dongle. Your paired phones are kept.</value></data>
+  <data name="Firmware_Start" xml:space="preserve"><value>Start update</value></data>
+  <data name="Firmware_Updating" xml:space="preserve"><value>Updating the dongle… Do not unplug it.</value></data>
+  <data name="Firmware_Progress" xml:space="preserve"><value>{0}%</value></data>
+  <data name="Firmware_Done" xml:space="preserve"><value>The dongle firmware is now {0}. The dongle restarts and the phone reconnects by itself.</value></data>
+  <data name="Firmware_Failed" xml:space="preserve"><value>The update did not finish. If it was interrupted (for example the dongle was unplugged), just try again: the update can be repeated at any time and your paired phones are kept. Keep the dongle plugged in.</value></data>
+  <data name="Firmware_Retry" xml:space="preserve"><value>Try again</value></data>
+  <data name="Firmware_WaitAppUpdate" xml:space="preserve"><value>Finish the Twinput update first. The dongle firmware update comes with the new version and can be done afterwards.</value></data>
+  <data name="Firmware_WaitFirmware" xml:space="preserve"><value>The dongle firmware is being updated. Wait until it finishes before updating Twinput.</value></data>
+  <data name="Firmware_ExitConfirm" xml:space="preserve"><value>The dongle is being updated. Exiting now interrupts it (you can try again later). Exit anyway?</value></data>
+  <data name="Toast_FirmwareText" xml:space="preserve"><value>Dongle firmware update available: {0} → {1}</value></data>
+  <data name="Toast_FirmwareOpen" xml:space="preserve"><value>Update…</value></data>
 </root>

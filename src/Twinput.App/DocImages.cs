@@ -28,6 +28,7 @@ internal static class DocImages
             UpdateImage(Path.Combine(d, "update-window.png"));
             PairingImage(Path.Combine(d, "pairing.png"));
             CaptureForm(new CompanionDownloadForm(_ => { }), Path.Combine(d, "companion-download.png"));
+            FirmwareImage(Path.Combine(d, "firmware-update.png"));
             PhoneSlotImage(Path.Combine(d, "phone-position.png"));
         }
     }
@@ -65,6 +66,14 @@ internal static class DocImages
         };
         var slot = new SlotCandidate(monitors[0], PhoneSide.Left, new Span(360, 1440)).ToResolved();
         CaptureForm(new PhoneSlotForm(monitors, slot), path);
+    }
+
+    /// <summary>동글 펌웨어 업데이트 창: 시작 전 안내 화면 (가짜 링크, 예시 버전).</summary>
+    private static void FirmwareImage(string path)
+    {
+        var fake = new FakePhoneLink(_ => { });
+        fake.SetFirmware(new DongleFirmware("0.2.1", "0.3.0", true, false));
+        CaptureForm(new FirmwareForm(fake), path);
     }
 
     /// <summary>페어링 창: 폰이 보여 준 번호를 입력하는 화면 (가짜 링크, 예시 번호).</summary>
@@ -112,7 +121,8 @@ internal static class DocImages
             () => true, () => { },
             () => CompanionState.NotInstalled, () => { },
             () => { }, () => { }, () => { }, _ => { }, () => { }, usbLinkEnabled: () => false,   // 기본(동글) 상태: USB 전용 항목은 숨겨진다
-            pairing: () => new PhonePairing(PhonePairingStage.Closed, "Twinput", null, null, 1), phoneModel: () => "z-fold7-unfolded");
+            pairing: () => new PhonePairing(PhonePairingStage.Closed, "Twinput", null, null, 1), phoneModel: () => "z-fold7-unfolded",
+            firmware: () => new DongleFirmware("0.2.1", "0.3.0", true, false));   // 업데이트가 있는 상태: "동글 펌웨어 업데이트…" 항목이 보인다
         menu.Guide.Enabled = true;
         var strip = menu.Strip;
         strip.CreateControl();

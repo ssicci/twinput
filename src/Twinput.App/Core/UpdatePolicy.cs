@@ -110,6 +110,8 @@ public sealed class SettingsStore
         public bool? KeepScreenOn { get; set; }
         /// <summary>USB 케이블 연결(USB 디버깅 필요) 사용. 없으면 꺼짐(기본) — 기본 연결은 동글이다.</summary>
         public bool? UsbLinkEnabled { get; set; }
+        /// <summary>동글 펌웨어 업데이트가 있다고 마지막으로 알린 버전 (같은 버전은 다시 알리지 않는다).</summary>
+        public string? FirmwareNoticeVersion { get; set; }
         /// <summary>고른 폰 기종 ID (<see cref="PhoneModels"/>), "custom" 이면 CustomWidth/Height. 없으면 고르지 않음.</summary>
         public string? PhoneModel { get; set; }
         public int? CustomWidth { get; set; }
@@ -158,6 +160,13 @@ public sealed class SettingsStore
             var def = EntryGuard.Default;
             return g == null ? def : new EntryGuard(g.CornerRatio ?? def.CornerRatio, g.PushCounts ?? def.PushCounts, g.IdleResetMs ?? def.IdleResetMs).Clamped();
         }
+    }
+
+    /// <summary>동글 펌웨어 업데이트가 있다고 마지막으로 알린 버전 (없으면 null).</summary>
+    public string? FirmwareNoticeVersion
+    {
+        get => Read().FirmwareNoticeVersion;
+        set { var d = Read(); d.FirmwareNoticeVersion = value; Write(d); }
     }
 
     /// <summary>고른 폰 기종 ID (없으면 null = 고르지 않음). "custom" 이면 직접 입력한 크기.</summary>

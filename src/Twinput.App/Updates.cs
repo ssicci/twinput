@@ -148,13 +148,19 @@ internal sealed class UpdateController
     private readonly Action _shutdown;
     private UpdateForm? _form;
     private bool _checking;
+    private readonly Func<bool>? _blocked;
 
-    public UpdateController(UpdateService service, SettingsStore settings, Action shutdown)
+    /// <param name="blocked">true 면 업데이트를 시작하지 않는다 (동글 펌웨어를 쓰는 중에 앱이 다시 시작되면 쓰기가 중단된다).</param>
+    public UpdateController(UpdateService service, SettingsStore settings, Action shutdown, Func<bool>? blocked = null)
     {
+        _blocked = blocked;
         _service = service;
         _settings = settings;
         _shutdown = shutdown;
     }
+
+    /// <summary>확인·내려받기·적용 중이거나 업데이트 창이 열려 있다 (이때는 동글 펌웨어 알림·창을 미룬다).</summary>
+    public bool IsBusy => _checking || _form is { IsDisposed: false };
 
     public bool IsInstalled => _service.IsInstalled;
     public string InstallDir => _service.InstallDir;
@@ -168,6 +174,11 @@ internal sealed class UpdateController
         if (!_service.IsInstalled)
         {
             if (manual) MessageBox.Show(L.T("Update_DevRun"), "Twinput", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        if (_blocked?.Invoke() == true)
+        {
+            if (manual) MessageBox.Show(L.T("Firmware_WaitFirmware"), "Twinput", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         if (_checking || _form is { IsDisposed: false })
@@ -228,6 +239,11 @@ internal sealed class UpdateController
 
     private async Task ApplyAsync(UpdateForm form, UpdateInfo info)
     {
+        if (_blocked?.Invoke() == true)   // 창이 열려 있는 동안 동글 펌웨어 쓰기가 시작된 경우
+        {
+            MessageBox.Show(form, L.T("Firmware_WaitFirmware"), "Twinput", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
         form.SetBusy(true, "Update_Downloading");
         try
         {

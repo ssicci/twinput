@@ -30,6 +30,9 @@ internal sealed class TrayApp : ApplicationContext
     private PairingForm? _pairingForm;
     private CustomSizeForm? _customSizeForm;
     private CompanionDownloadForm? _companionDownloadForm;
+    private FirmwareForm? _firmwareForm;
+    private bool _firmwareBusy;
+    private readonly EntryBlockers _blockers = new();
     private List<MonitorInfo> _monitors = new();
     private string _layoutKey = "";
     private readonly HashSet<string> _guidedKeys = new();
@@ -49,12 +52,13 @@ internal sealed class TrayApp : ApplicationContext
         var screen = new Win32Screen();
         _controller = new ModeController(_link, screen, settings.Guard);
         _controller.ModeChanged += mode => { Logger.Info($"모드 → {mode}"); RefreshTray(); };
+        _link.DongleFirmwareChanged += _ => PostUi(() => { _trayMenu?.RefreshAutostart(); MaybeNotifyFirmware(); });
         _link.PairingChanged += _ => PostUi(() => _trayMenu?.RefreshAutostart());   // 동글이 페어링을 지원하는지·폰 수가 바뀌면 메뉴 항목을 다시 정한다
         _link.StateChanged += s => PostUi(() => { Logger.Info($"링크 상태 → {s}"); _controller.OnLinkStateChanged(s); OnLinkChanged(); });
         _link.ExitRequested += y => PostUi(() => _controller.OnExitRequested(y));
         _link.DiagnosisChanged += d => PostUi(() => { Logger.Info($"진단 → {d.Problem} / {d.Warnings}"); OnLinkChanged(); });
 
-        _updates = new UpdateController(new UpdateService(), settings, () => Shutdown(ExitReason.Update));
+        _updates = new UpdateController(new UpdateService(), settings, () => Shutdown(ExitReason.Update), () => _firmwareBusy);
         _settings = settings;
         _companionPresent = settings.CompanionPresent;
         var autostart = _updates.LauncherPath is { } launcher ? new Autostart(launcher) : null;
@@ -85,7 +89,9 @@ internal sealed class TrayApp : ApplicationContext
             () => _ = ForgetPairedPhonesAsync(),
             () => settings.PhoneModelId,
             id => ChoosePhoneModel(id),
-            () => ShowCompanionDownload());
+            () => ShowCompanionDownload(),
+            () => _link.DongleFirmware,
+            () => ShowFirmware());
         // 언어가 바뀌면 메뉴, 툴팁, 열려 있는 창이 바로 바뀐다.
         L.Changed += () =>
         {
@@ -96,6 +102,7 @@ internal sealed class TrayApp : ApplicationContext
             _pairingForm?.ApplyLanguage();
             _customSizeForm?.ApplyLanguage();
             _companionDownloadForm?.ApplyLanguage();
+            _firmwareForm?.ApplyLanguage();
             _slotForm?.ApplyLanguage();
             _updates.ApplyLanguage();
         };
@@ -109,6 +116,7 @@ internal sealed class TrayApp : ApplicationContext
             {
                 Logger.Info("알림 클릭: " + arg);
                 if (arg == ToastXml.Retry) _ = _link.TryFixAsync(PhoneLinkFix.Retry);
+                else if (arg == ToastXml.Firmware) ShowFirmware();
                 else if (arg == ToastXml.Layout) ShowSlotForm(firstTime: true);
                 else ShowGuide(bringToFront: true);
             });
@@ -123,7 +131,7 @@ internal sealed class TrayApp : ApplicationContext
         // 시작 10초 뒤, 이후 6시간마다 확인한다. 폰 모드 중에는 창을 띄우지 않고 5분 뒤로 미룬다.
         _updateTimer.Tick += (_, _) =>
         {
-            if (_controller.Mode == InputMode.Phone) { _updateTimer.Interval = 5 * 60 * 1000; return; }
+            if (_controller.Mode == InputMode.Phone || _firmwareBusy) { _updateTimer.Interval = 5 * 60 * 1000; return; }   // 폰 모드나 동글 펌웨어를 쓰는 중에는 미룬다
             _updateTimer.Interval = 6 * 60 * 60 * 1000;
             _ = _updates.CheckAsync(manual: false);
         };
@@ -166,10 +174,10 @@ internal sealed class TrayApp : ApplicationContext
             return;
         }
         _controller.EmergencyExit();
-        _controller.EntryBlocked = true;   // 창이 열려 있는 동안은 폰 모드에 들어가지 않는다 (키보드가 폰으로 가면 번호를 칠 수 없다)
+        SetEntryBlocked("pairing", true);   // 창이 열려 있는 동안은 폰 모드에 들어가지 않는다 (키보드가 폰으로 가면 번호를 칠 수 없다)
         var form = new PairingForm(_link);
         _pairingForm = form;
-        form.FormClosed += (_, _) => { _pairingForm = null; _controller.EntryBlocked = false; };
+        form.FormClosed += (_, _) => { _pairingForm = null; SetEntryBlocked("pairing", false); };
         form.Show();
         form.TopMost = true;   // 트레이 앱이라 포커스를 못 얻을 수 있으므로 잠깐 위로 올린다
         form.BeginInvoke(() => { if (!form.IsDisposed) form.TopMost = false; });
@@ -187,6 +195,55 @@ internal sealed class TrayApp : ApplicationContext
         Logger.Info("동글의 페어링 모두 지우기: " + (ok ? "완료" : "실패"));
         _trayMenu?.RefreshAutostart();
         MessageBox.Show(L.T(ok ? "Forget_Done" : "Forget_Failed"), "Twinput", MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+    }
+
+    /// <summary>폰 모드 진입을 막는 이유를 켜고 끈다 (이유가 하나라도 남아 있으면 막는다).</summary>
+    private void SetEntryBlocked(string reason, bool on) => _controller.EntryBlocked = _blockers.Set(reason, on);
+
+    /// <summary>
+    /// 동글 펌웨어 업데이트가 있으면 한 번만 알린다 (같은 버전은 다시 알리지 않는다). 순서: 앱 업데이트가 먼저다 —
+    /// 펌웨어는 앱에 들어 있어서 앱을 새로 설치한 뒤에야 새 펌웨어가 생기고, 앱 업데이트는 앱을 다시 시작한다.
+    /// 그래서 앱 업데이트를 확인·내려받는 중이거나 업데이트 창이 열려 있는 동안, 그리고 폰 모드 중에는 알림을 미룬다.
+    /// </summary>
+    private void MaybeNotifyFirmware()
+    {
+        var fw = _link.DongleFirmware;
+        if (!FirmwareNotice.ShouldNotify(fw, _settings.FirmwareNoticeVersion)) return;
+        if (_updates.IsBusy || _firmwareBusy || _controller.Mode == InputMode.Phone) return;
+        _settings.FirmwareNoticeVersion = fw!.Bundled;
+        Logger.Info($"동글 펌웨어 업데이트 알림: {fw.Installed} → {fw.Bundled}");
+        if (_toast?.ShowFirmwarePrompt(fw.Installed, fw.Bundled) == true) return;
+        // Windows 알림을 쓸 수 없으면 트레이 풍선 알림으로, 클릭하면 창을 연다.
+        _tray.BalloonTipClicked -= OnFirmwareBalloonClicked;
+        _tray.BalloonTipClicked += OnFirmwareBalloonClicked;
+        _tray.ShowBalloonTip(10_000, L.T("Firmware_Title"), L.F("Toast_FirmwareText", fw.Installed ?? L.T("Firmware_VersionUnknown"), fw.Bundled ?? L.T("Firmware_VersionUnknown")), ToolTipIcon.Info);
+    }
+
+    private void OnFirmwareBalloonClicked(object? sender, EventArgs e) => ShowFirmware();
+
+    /// <summary>"동글 펌웨어 업데이트…": 안내와 진행률이 있는 창을 연다. 앱 업데이트 중이면 먼저 끝내라고 알린다.</summary>
+    private void ShowFirmware()
+    {
+        if (_firmwareForm is { IsDisposed: false }) { _firmwareForm.Activate(); return; }
+        if (_updates.IsBusy)
+        {
+            MessageBox.Show(L.T("Firmware_WaitAppUpdate"), "Twinput", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        _controller.EmergencyExit();
+        var form = new FirmwareForm(_link, busy =>
+        {
+            _firmwareBusy = busy;
+            SetEntryBlocked("firmware", busy);   // 쓰는 동안(연결이 끊기는 동안)은 폰 모드에 들어가지 않는다
+            Logger.Info("동글 펌웨어 쓰기 " + (busy ? "시작" : "끝"));
+            _trayMenu?.RefreshAutostart();
+        });
+        _firmwareForm = form;
+        form.FormClosed += (_, _) => _firmwareForm = null;
+        form.Show();
+        form.TopMost = true;
+        form.BeginInvoke(() => { if (!form.IsDisposed) form.TopMost = false; });
+        form.Activate();
     }
 
     /// <summary>"폰 도우미 앱 받기…": 다운로드 주소의 QR 코드 창을 연다. 이미 열려 있으면 앞으로 가져온다.</summary>
@@ -317,6 +374,12 @@ internal sealed class TrayApp : ApplicationContext
         dev.DropDownItems.Add("Pairing: not supported", null, (_, _) => fake.SetPairingSupported(false));
         dev.DropDownItems.Add("Pairing: supported", null, (_, _) => fake.SetPairingSupported(true));
         dev.DropDownItems.Add(new ToolStripSeparator());
+        dev.DropDownItems.Add(new ToolStripSeparator());
+        dev.DropDownItems.Add("Firmware: update available (0.2.1 → 0.3.0)", null, (_, _) => fake.SetFirmware(new DongleFirmware("0.2.1", "0.3.0", true, false)));
+        dev.DropDownItems.Add("Firmware: up to date (0.3.0)", null, (_, _) => fake.SetFirmware(new DongleFirmware("0.3.0", "0.3.0", false, false)));
+        dev.DropDownItems.Add("Firmware: no dongle", null, (_, _) => fake.SetFirmware(null));
+        dev.DropDownItems.Add("Firmware: next update fails", null, (_, _) => { fake.FirmwareUpdateFails = !fake.FirmwareUpdateFails; });
+        dev.DropDownItems.Add(new ToolStripSeparator());
         dev.DropDownItems.Add("Disconnect (no diagnosis)", null, (_, _) => fake.SetConnected(false));
         menu.InsertBeforeExit(dev);
     }
@@ -352,6 +415,8 @@ internal sealed class TrayApp : ApplicationContext
 
     private void CheckNotify()
     {
+        MaybeNotifyFirmware();   // 앱 업데이트 창이 닫힌 뒤 미뤄 둔 펌웨어 알림을 보여 준다
+        if (_firmwareBusy) return;   // 펌웨어를 쓰는 동안은 연결이 끊기는 게 정상이므로 연결 문제 알림을 내지 않는다
         var d = _link.Diagnosis;
         bool ready = _link.State == PhoneLinkState.Ready;
 
@@ -491,6 +556,8 @@ internal sealed class TrayApp : ApplicationContext
 
     private void ExitApp()
     {
+        // 동글에 펌웨어를 쓰는 중에 종료하면 쓰기가 중단된다 (다시 시도하면 되지만 확인한다).
+        if (_firmwareBusy && MessageBox.Show(L.T("Firmware_ExitConfirm"), "Twinput", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK) return;
         Shutdown(ExitReason.UserExit);
         ExitThread();
     }
