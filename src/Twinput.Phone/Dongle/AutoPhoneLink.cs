@@ -120,9 +120,26 @@ public sealed class AutoPhoneLink : IPhoneLink
     private string DongleDetail()
     {
         var s = _dongle.LastStatus;
-        return s == null
+        string detail = s == null
             ? $"dongle {_dongle.Port ?? "?"}: no status"
             : $"dongle {_dongle.Port ?? "?"}: STATUS proto={s.Proto} fw={s.Firmware} bonds={s.Bonds}";
+        return _dongle.LastUpdateError is { } e ? detail + "; last firmware update failed: " + e : detail;
+    }
+
+    // Firmware belongs to the dongle, whichever link carries input.
+    public DongleFirmware? DongleFirmware => _dongle.DongleFirmware;
+
+    public event Action<DongleFirmware?>? DongleFirmwareChanged
+    {
+        add => _dongle.DongleFirmwareChanged += value;
+        remove => _dongle.DongleFirmwareChanged -= value;
+    }
+
+    public async Task<bool> UpdateDongleFirmwareAsync(IProgress<double>? progress, CancellationToken cancellationToken)
+    {
+        bool ok = await _dongle.UpdateDongleFirmwareAsync(progress, cancellationToken).ConfigureAwait(false);
+        RaiseDiagnosisIfChanged();
+        return ok;
     }
 
     private void RaiseDiagnosisIfChanged()

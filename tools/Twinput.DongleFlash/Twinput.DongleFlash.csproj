@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Developer tool: writes a Twinput dongle firmware image (Twinput-Dongle-<version>.bin) to an ESP32-S3 board over its
+    USB serial port, to prepare blank boards before they are handed out. Not part of the app. See docs/dongle.md.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Twinput.Phone\Twinput.Phone.csproj" />
+  </ItemGroup>
+
+</Project>

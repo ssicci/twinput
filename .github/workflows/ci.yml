@@ -9,6 +9,60 @@ permissions:
   contents: read
 
 jobs:
+  # Dongle firmware (firmware/, ESP-IDF). The merged image (bootloader + partition table + app, from 0x0) is what the
+  # app writes to a dongle; see docs/dongle.md "Firmware update". The ESP-IDF version must match firmware/dependencies.lock.
+  firmware:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.6
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build dongle firmware
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          . "$IDF_PATH/export.sh" > /dev/null
+          cd firmware
+          idf.py set-target esp32s3 build
+          ver=$(sed -n 's/^#define TW_FW_VERSION "\(.*\)"$/\1/p' main/twinput.h)
+          if ! echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then echo "TW_FW_VERSION not found in main/twinput.h"; exit 1; fi
+          mkdir -p ../dongle-out
+          cd build
+          python -m esptool --chip esp32s3 merge_bin -o "../../dongle-out/Twinput-Dongle-$ver.bin" @flash_args
+          echo "DONGLE_FW_VERSION=$ver" >> "$GITHUB_ENV"
+
+      # The app skips every data partition (NVS holds the phone pairings) when it writes the image, so the image must not
+      # carry data there: merge_bin fills the gap between the partition table and the app with 0xFF.
+      - name: Check the image (layout, NVS left empty)
+        shell: bash
+        run: |
+          python3 - "dongle-out/Twinput-Dongle-$DONGLE_FW_VERSION.bin" <<'PY'
+          import struct, sys
+          img = open(sys.argv[1], 'rb').read()
+          assert img[0] == 0xE9, 'no bootloader image at 0x0'
+          apps, datas = [], []
+          for i in range(0x8000, 0x9000, 32):
+              e = img[i:i + 32]
+              if e[:2] != b'\xAA\x50':
+                  break
+              ptype, sub, off, size = struct.unpack('<BBII', e[2:12])
+              label = e[12:28].rstrip(b'\0').decode()
+              print(f'{label:12} type={ptype} subtype={sub:#04x} offset={off:#08x} size={size:#08x}')
+              (apps if ptype == 0 else datas).append((label, off, size))
+          assert apps, 'no app partition in the partition table'
+          for label, off, size in datas:
+              part = img[off:off + size]
+              assert part.count(0xFF) == len(part), f'data partition {label} is not empty in the image'
+          assert img[apps[0][1]] == 0xE9, 'no app image at the app partition'
+          print(f'image {len(img)} bytes, data partitions empty')
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dongle-firmware
+          path: dongle-out/Twinput-Dongle-*.bin
+          if-no-files-found: error
+
   build-test:
     runs-on: windows-latest
     steps:

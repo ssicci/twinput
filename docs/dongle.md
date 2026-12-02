@@ -54,6 +54,32 @@ To flash a prebuilt image without ESP-IDF (what Twinput does), use `esptool` wit
 python -m esptool --chip esp32s3 -p COM5 -b 460800 write_flash "@flash_args"   # run inside build/
 ```
 
+### Firmware update
+
+Every Twinput release carries the firmware built from the same commit, and the app updates a plugged-in dongle that reports an older version. No ESP-IDF, Python or esptool is needed on the user's PC, and the user never presses the BOOT button.
+
+**Image.** CI (`.github/workflows/ci.yml` and `release.yml`, job `firmware`, container `espressif/idf:v5.5.6`) builds `firmware/` and merges bootloader, partition table and app into one file from flash address `0x0` with `esptool merge_bin @flash_args`. The file is named `Twinput-Dongle-<version>.bin`, where the version is `TW_FW_VERSION` in `firmware/main/twinput.h`. A release puts it in the app's `tools/firmware/` folder and also uploads it as a release asset of the same name. CI checks that every data partition in the image is empty (`0xFF`): `merge_bin` fills the gap between the partition table and the app with `0xFF`, so the file must never be written as one block.
+
+**What is written.** The app reads the partition table inside the image (at `0x8000`) and writes everything except the data partitions: with the current table (`PARTITION_TABLE_SINGLE_APP_LARGE`) that is `0x0`–`0x9000` (bootloader and partition table) and the app from `0x10000`. NVS (`0x9000`, the phone pairings) and `phy_init` are never touched, so phones stay paired after an update.
+
+**How it is written** (`src/Twinput.Phone/Dongle/Flash/`, written from Espressif's published serial protocol; esptool is not used or shipped):
+
+1. The normal connection closes the port and stops probing (the link reports Disconnected while writing).
+2. The DTR/RTS reset sequence of the USB Serial/JTAG controller resets the chip into its ROM download mode.
+3. `SYNC`; the chip is checked to be an ESP32-S3 (`0x40001000` reads `9`); the RTC and super watchdogs are kept from resetting the chip during the write (the ROM loader does not feed them over USB Serial/JTAG); `SPI_ATTACH`; `SPI_SET_PARAMS` with the flash size from the bootloader header.
+4. For each range: `FLASH_DEFL_BEGIN` (the ROM erases the range), zlib-compressed 1 KB blocks with `FLASH_DEFL_DATA`, then `SPI_FLASH_MD5` compared with the image.
+5. "Force download boot" is cleared and an RTS pulse restarts the chip into the new firmware; the normal connection finds it again.
+
+The app writes only to a port where a Twinput dongle answered `STATUS` during this run. If a write fails or is cancelled, the chip is reset and the update can simply be started again: the ROM bootloader cannot be overwritten, and a dongle left without working firmware still enters download mode through the same reset (the app retries on the port where it last saw the dongle).
+
+**Blank boards (developer).** The app never writes to a board that does not answer as a Twinput dongle. To prepare new dongles, use the console tool:
+
+```powershell
+dotnet run --project tools/Twinput.DongleFlash -- --port COM7 --image Twinput-Dongle-0.4.1.bin --erase-all
+```
+
+It first asks the board for `STATUS`: a Twinput dongle with paired phones (`bonds` ≥ 1) is refused unless `--force` is given, so nobody's working dongle is wiped by mistake. `--erase-all` erases the whole flash first (pairings included), as a new board should be. After writing it waits for the board to restart and prints its `STATUS` (expect `name=Twinput bonds=0`).
+
 ### Report map
 
 | Report ID | Direction | Layout |

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Threading.Channels;
 using Twinput.Contracts;
+using Twinput.Phone.Dongle.Flash;
 
 namespace Twinput.Phone.Dongle;
 
@@ -48,6 +49,18 @@ public sealed class DongleLinkOptions
     public TimeSpan PairingResultHold { get; init; } = TimeSpan.FromSeconds(3);
 
     public Action<string>? Log { get; init; }
+
+    /// <summary>
+    /// Folder with the dongle firmware the app carries (<c>Twinput-Dongle-&lt;version&gt;.bin</c>, the highest version is
+    /// used). Null: <c>tools\firmware</c> next to the app.
+    /// </summary>
+    public string? FirmwareFolder { get; init; }
+
+    /// <summary>Opens a port for flashing (tests replace it). Null: the real serial port.</summary>
+    public Func<string, IFlashSerial>? OpenFlashPort { get; init; }
+
+    /// <summary>Sleep used by the flasher's reset sequence (tests replace it).</summary>
+    public Action<int>? FlashSleep { get; init; }
 
     /// <summary>Sleep used between the entry moves (tests replace it).</summary>
     public Action<int>? Pause { get; init; }
@@ -447,6 +460,15 @@ public sealed class DonglePhoneLink : IPhoneLink
     {
         while (!ct.IsCancellationRequested)
         {
+            if (_flashing)
+            {
+                // The flasher owns the port: no probing until it is done.
+                _loopParked = true;
+                SetState(PhoneLinkState.Disconnected);
+                ct.WaitHandle.WaitOne(_options.PollInterval);
+                continue;
+            }
+            _loopParked = false;
             IReadOnlyList<string> ports;
             try { ports = _transport.FindPorts(); }
             catch (Exception ex) { Log("port search failed: " + ex.Message); ports = []; }
@@ -499,6 +521,7 @@ public sealed class DonglePhoneLink : IPhoneLink
         string? reason = null;
         while (!ct.IsCancellationRequested)
         {
+            if (_flashing) { reason = "firmware update"; break; }
             if (session.Failure is { } f) { reason = f; break; }
             if (session.SinceStatus >= _options.StatusTimeout)
             {
@@ -514,6 +537,7 @@ public sealed class DonglePhoneLink : IPhoneLink
         }
         _session = null;
         Port = null;
+        RaiseFirmwareIfChanged();
         UpdatePairing(_ => PhonePairing.Unsupported);
         ApplyPhoneScreen(null);
         _phoneModel = null;
@@ -625,6 +649,8 @@ public sealed class DonglePhoneLink : IPhoneLink
     private void ApplyStatus(DongleStatus s)
     {
         LastStatus = s;
+        _knownPort = _session?.PortName ?? _knownPort;
+        RaiseFirmwareIfChanged();
         ApplyPairingStatus(s);
         ApplyBle(s.Ble);
         if (s.Screen != null || s.Ble != DongleBle.Connected) ApplyPhoneScreen(s.Screen);
@@ -656,6 +682,111 @@ public sealed class DonglePhoneLink : IPhoneLink
         var line = "[dongle] " + message;
         if (_options.Log != null) _options.Log(line);
         else Debug.WriteLine(line);
+    }
+
+    // ---- firmware update (docs/dongle.md "Firmware update") ----
+
+    private volatile bool _flashing, _updating, _loopParked;
+    private volatile string? _knownPort;      // the last port that answered STATUS as a Twinput dongle
+    private int _updateBusy;
+    private DongleFirmware? _lastFirmware;
+    private readonly object _firmwareLock = new();
+    private string? _bundledPath;
+    private bool _bundledSearched;
+
+    /// <summary>Why the last firmware update failed (developer text), or null.</summary>
+    public string? LastUpdateError { get; private set; }
+
+    public event Action<DongleFirmware?>? DongleFirmwareChanged;
+
+    /// <summary>The firmware image the app carries, or null.</summary>
+    public string? BundledFirmwarePath
+    {
+        get
+        {
+            lock (_firmwareLock)
+            {
+                if (!_bundledSearched)
+                {
+                    _bundledSearched = true;
+                    _bundledPath = DongleFirmwareImage.FindNewest(_options.FirmwareFolder ?? Path.Combine(AppContext.BaseDirectory, "tools", "firmware"));
+                }
+                return _bundledPath;
+            }
+        }
+    }
+
+    /// <summary>Installed (STATUS fw=) and bundled versions; null without a dongle (except while updating it).</summary>
+    public DongleFirmware? DongleFirmware
+    {
+        get
+        {
+            string? bundled = BundledFirmwarePath is { } p ? DongleFirmwareImage.VersionFromName(Path.GetFileName(p)) : null;
+            if (_updating) return new DongleFirmware(LastStatus?.Firmware, bundled, false, true);
+            if (_session == null || LastStatus is not { } s) return null;
+            return new DongleFirmware(s.Firmware, bundled, DongleFirmwareImage.IsNewer(bundled, s.Firmware), false);
+        }
+    }
+
+    private void RaiseFirmwareIfChanged()
+    {
+        DongleFirmware? now;
+        lock (_firmwareLock)
+        {
+            now = DongleFirmware;
+            if (now == _lastFirmware) return;
+            _lastFirmware = now;
+        }
+        try { DongleFirmwareChanged?.Invoke(now); } catch (Exception ex) { Log("DongleFirmwareChanged subscriber error: " + ex.Message); }
+    }
+
+    /// <summary>
+    /// Writes the bundled firmware to the dongle (keeps its pairings). Only to the port where a Twinput dongle answered
+    /// STATUS in this run: the open one, or after a failed update the same port (the dongle may then be sitting in its
+    /// boot ROM without firmware that answers). The connection is closed while writing and comes back by itself.
+    /// </summary>
+    public async Task<bool> UpdateDongleFirmwareAsync(IProgress<double>? progress, CancellationToken cancellationToken)
+    {
+        string? path = BundledFirmwarePath;
+        string? port = Port ?? _knownPort;
+        if (path == null || port == null) { Log("firmware update: " + (path == null ? "no bundled firmware" : "no dongle")); return false; }
+        if (Interlocked.Exchange(ref _updateBusy, 1) == 1) return false;
+        try
+        {
+            var image = DongleFirmwareImage.Load(path);
+            Log($"firmware update to {image.Version} on {port}");
+            _updating = true;
+            _loopParked = false;
+            _flashing = true;
+            RaiseFirmwareIfChanged();
+            var until = DateTime.UtcNow.AddSeconds(5);
+            while (!_loopParked && _loop is { IsCompleted: false } && DateTime.UtcNow < until)
+                await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+            var flasher = new DongleFlasher(_options.OpenFlashPort ?? (n => new SerialFlashPort(n)), _options.Log ?? (m => Debug.WriteLine(m)), _options.FlashSleep);
+            await Task.Run(() => flasher.Write(port, image, progress, cancellationToken), cancellationToken).ConfigureAwait(false);
+            LastUpdateError = null;
+            Log("firmware update done");
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            LastUpdateError = "cancelled";
+            Log("firmware update cancelled");
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            LastUpdateError = ex.Message;
+            Log("firmware update failed: " + ex.Message);
+            return false;
+        }
+        finally
+        {
+            _flashing = false;
+            _updating = false;
+            RaiseFirmwareIfChanged();
+            Volatile.Write(ref _updateBusy, 0);
+        }
     }
 
     public async ValueTask DisposeAsync()
