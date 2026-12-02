@@ -3,11 +3,14 @@
 // Before writing it asks the board for STATUS. A Twinput dongle with paired phones (bonds >= 1) is refused unless
 // --force is given, so a user's own dongle is not overwritten by mistake. --erase-all erases the whole flash first
 // (pairings included): use it for blank or unknown boards.
+//   --app-update: update the plugged-in dongle exactly the way the app does (DonglePhoneLink.UpdateDongleFirmwareAsync:
+//   only a dongle that answers STATUS, pairings kept), then wait for it to reconnect. For testing the app's path.
+using Twinput.Contracts;
 using Twinput.Phone.Dongle;
 using Twinput.Phone.Dongle.Flash;
 
 string? port = null, imagePath = null;
-bool eraseAll = false, force = false;
+bool eraseAll = false, force = false, appUpdate = false;
 for (int i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -16,10 +19,12 @@ for (int i = 0; i < args.Length; i++)
         case "--image" when i + 1 < args.Length: imagePath = args[++i]; break;
         case "--erase-all": eraseAll = true; break;
         case "--force": force = true; break;
+        case "--app-update": appUpdate = true; break;
         default: return Usage($"unknown argument: {args[i]}");
     }
 }
 imagePath ??= DongleFirmwareImage.FindNewest(Directory.GetCurrentDirectory());
+if (appUpdate) return imagePath == null ? Usage("--image is required") : await AppUpdate(imagePath);
 if (port == null) return Usage("--port is required (the board's COM port; VID 303A)");
 if (imagePath == null) return Usage("--image is required (no Twinput-Dongle-*.bin in the current folder)");
 
@@ -64,6 +69,31 @@ var after = WaitForStatus(port, TimeSpan.FromSeconds(10));
 if (after == null) { Console.Error.WriteLine("written, but no STATUS after the restart"); return 6; }
 Console.WriteLine($"{port}: STATUS fw={after.Firmware} name={after.Name ?? "-"} bonds={after.Bonds}");
 return 0;
+
+static async Task<int> AppUpdate(string imagePath)
+{
+    var folder = Path.Combine(Path.GetTempPath(), "twinput-dongleflash-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(folder);
+    File.Copy(imagePath, Path.Combine(folder, Path.GetFileName(imagePath)));
+    var start = DateTime.UtcNow;
+    void Log(string m) => Console.WriteLine($"{(DateTime.UtcNow - start).TotalSeconds,6:F1}s {m}");
+    await using var link = new DonglePhoneLink(new SerialDongleTransport(), new DongleLinkOptions { FirmwareFolder = folder, Log = Log });
+    link.DongleFirmwareChanged += f => Log("firmware: " + (f?.ToString() ?? "none"));
+    await link.StartAsync(CancellationToken.None);
+    for (int i = 0; i < 100 && link.LastStatus == null; i++) await Task.Delay(100);
+    if (link.LastStatus is not { } before) { Console.Error.WriteLine("no Twinput dongle found"); return 3; }
+    Log($"before: {link.Port} fw={before.Firmware} bonds={before.Bonds} ble={before.Ble} state={link.State}");
+    int last = -1;
+    var progress = new InlineProgress(p => { int pct = (int)(p * 100); if (pct / 10 != last / 10) Log($"  {pct}%"); last = pct; });
+    bool ok = await link.UpdateDongleFirmwareAsync(progress, CancellationToken.None);
+    Log($"update returned {ok}" + (link.LastUpdateError is { } e ? " (" + e + ")" : ""));
+    if (!ok) return 5;
+    for (int i = 0; i < 300 && link.State != PhoneLinkState.Ready; i++) await Task.Delay(100);
+    var after = link.LastStatus;
+    Log($"after: {link.Port} fw={after?.Firmware} bonds={after?.Bonds} ble={after?.Ble} state={link.State}");
+    try { Directory.Delete(folder, true); } catch { }
+    return link.State == PhoneLinkState.Ready ? 0 : 6;
+}
 
 static int Usage(string error)
 {

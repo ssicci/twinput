@@ -78,6 +78,8 @@ The app writes only to a port where a Twinput dongle answered `STATUS` during th
 dotnet run --project tools/Twinput.DongleFlash -- --port COM7 --image Twinput-Dongle-0.4.1.bin --erase-all
 ```
 
+Measured with the CI image of firmware 0.4.1 (845 KB, about 465 KB compressed): updating a paired dongle through the app's path took 9.5 s from the reset to the restart, the Galaxy Z Fold7 reconnected about a second later with its pairing kept (`bonds=1`, `auth=ok`), and the companion app reported its screen again. Two blank ESP32-S3-Zero boards flashed with `--erase-all` came up with `fw=0.4.1 name=Twinput bonds=0`.
+
 It first asks the board for `STATUS`: a Twinput dongle with paired phones (`bonds` ≥ 1) is refused unless `--force` is given, so nobody's working dongle is wiped by mistake. `--erase-all` erases the whole flash first (pairings included), as a new board should be. After writing it waits for the board to restart and prints its `STATUS` (expect `name=Twinput bonds=0`).
 
 ### Report map
