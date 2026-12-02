@@ -3,6 +3,20 @@
 Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `---` line and the Korean notes. `## [Unreleased]` collects the changes for the next release; `scripts/release.ps1 X.Y.Z` renames it to the new version and date. The app's update window (current language only) and the GitHub release notes show the entry as written (the app UI is available in Korean and English).
 버전마다 `## [X.Y.Z] - 날짜` 항목을 두고, 영문 설명 다음에 `---` 줄과 한글 설명을 씁니다. `## [Unreleased]`에는 다음 릴리스의 변경 내용을 모아 두고, `scripts/release.ps1 X.Y.Z`가 이를 새 버전과 날짜로 바꿉니다. 업데이트 창에는 현재 언어 부분만, GitHub 릴리스 노트에는 이 내용이 그대로 나옵니다.
 
+## [0.14.1] - 2026-12-02
+
+This release carries dongle firmware 0.4.2. Update the dongle from the settings window (**Dongle** page) after installing.
+
+### Fixed
+- iPhones did not list the Twinput dongle while pairing was open (Android phones did). Firmware 0.4.2 changes only the dongle's advertisement to follow Apple's accessory rules: it no longer advertises a preferred connection interval (the connection interval is still requested after connecting), it puts its name in the scan response too, and it advertises its TX power. Not yet confirmed on an iPhone.
+
+---
+
+이 릴리스에는 동글 펌웨어 0.4.2가 들어 있습니다. 설치한 뒤 설정 창(**동글** 페이지)에서 동글을 업데이트하세요.
+
+### 수정
+- 페어링이 열려 있어도 아이폰의 블루투스 목록에 Twinput 동글이 나오지 않았습니다(Android 폰에는 나왔습니다). 펌웨어 0.4.2는 동글의 광고만 애플 액세서리 규칙에 맞게 바꿉니다: 희망 연결 간격을 더 이상 광고하지 않고(연결 간격은 연결한 뒤 그대로 요청합니다), 이름을 스캔 응답에도 넣으며, 송신 세기를 광고합니다. 아이폰에서는 아직 확인하지 못했습니다.
+
 ## [0.14.0] - 2026-12-02
 
 ### Changed
