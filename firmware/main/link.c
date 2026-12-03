@@ -266,11 +266,11 @@ static void handle_line(char *line)
         int iv = g_conn_interval * 125;  // 1.25 ms units → 0.01 ms
         char screen[48];
         companion_status(screen, sizeof(screen));
-        out_line("STATUS proto=%d fw=%s ble=%s bonds=%d queue=%d name=%s pairing=%s left=%d iocap=%u %s uptime=%lld reset=%d disc=%d auth=%d interval=%d.%02d sent=%lu",
+        out_line("STATUS proto=%d fw=%s ble=%s bonds=%d queue=%d name=%s pairing=%s left=%d iocap=%u %s uptime=%lld reset=%d disc=%d auth=%d interval=%d.%02d sent=%lu ids=%d",
                  TW_PROTO_VERSION, TW_FW_VERSION, ble_state_name(ble_state()), ble_bond_count(), queue_count(),
                  ble_device_name(), ble_pairing_is_open() ? "open" : "closed", ble_pairing_seconds_left(), ble_io_cap(), screen,
                  esp_timer_get_time() / 1000000, (int)esp_reset_reason(), g_last_disconnect_reason,
-                 g_last_auth_status, iv / 100, iv % 100, (unsigned long)s_sent);
+                 g_last_auth_status, iv / 100, iv % 100, (unsigned long)s_sent, ble_bond_irk_count());
     } else if (strcmp(tok[0], "N") == 0 && n == 2) {
         // Pairing answer: "N <6 digits>" (keyboard entry) or "N yes" / "N no" (numeric comparison).
         long passkey;

@@ -295,8 +295,13 @@ void ble_pairing_open(int seconds)
     link_event("pairing=open seconds=%d", seconds);
 }
 
-static bool is_bonded(const uint8_t *bda)
+// Looks the address up in the bond list (bda NULL: none). *irks gets the number of bonds that hold the phone's identity
+// key (IRK), without which a phone's changing private address cannot be recognised.
+static bool bond_lookup(const uint8_t *bda, int *irks)
 {
+    if (irks) {
+        *irks = 0;
+    }
     int n = esp_ble_get_bond_device_num();
     if (n <= 0) {
         return false;
@@ -307,12 +312,69 @@ static bool is_bonded(const uint8_t *bda)
     }
     bool found = false;
     if (esp_ble_get_bond_device_list(&n, list) == ESP_OK) {
-        for (int i = 0; i < n && !found; i++) {
-            found = memcmp(list[i].bd_addr, bda, sizeof(esp_bd_addr_t)) == 0;
+        for (int i = 0; i < n; i++) {
+            if (bda && memcmp(list[i].bd_addr, bda, sizeof(esp_bd_addr_t)) == 0) {
+                found = true;
+            }
+            if (irks && (list[i].bond_key.key_mask & ESP_BLE_ID_KEY_MASK)) {
+                (*irks)++;
+            }
         }
     }
     free(list);
     return found;
+}
+
+static bool is_bonded(const uint8_t *bda)
+{
+    return bond_lookup(bda, NULL);
+}
+
+int ble_bond_irk_count(void)
+{
+    int irks;
+    bond_lookup(NULL, &irks);
+    return irks;
+}
+
+// Address kind for diagnostics (the address itself is not printed: logs get shared).
+static const char *addr_kind(const uint8_t *bda, esp_ble_addr_type_t type)
+{
+    if (type == BLE_ADDR_TYPE_PUBLIC || type == BLE_ADDR_TYPE_RPA_PUBLIC) {
+        return type == BLE_ADDR_TYPE_PUBLIC ? "public" : "resolved-public";
+    }
+    if (type == BLE_ADDR_TYPE_RPA_RANDOM) {
+        return "resolved-random";
+    }
+    switch (bda[0] >> 6) {
+    case 3: return "random-static";
+    case 1: return "rpa";
+    case 0: return "random-nrpa";
+    default: return "random";
+    }
+}
+
+// ---- re-encrypting a bonded phone (firmware 0.4.3) ----
+//
+// A bonded central encrypts the link itself when it reconnects (the HID service needs encryption). Earlier firmware
+// also sent a Security Request at once. That made the dongle's security manager wait for encryption, so a link that
+// dropped in that moment (a phone at the edge of range; an iPhone ended such links within 0.2 s) ended as an auth
+// failure, SMP_CONN_TOUT (reported as 0x66 = 0x4D + 0x19). ESP-IDF's Bluedroid deletes the bond keys from NVS on
+// every BLE auth failure (btc_dm_ble_auth_cmpl_evt, "remove bond in flash"), so after one such drop the phone could
+// never reconnect: the dongle no longer had the key, the iPhone was told the key was missing and dropped the pairing.
+// Now the dongle waits; only if a bonded phone has not encrypted within SEC_REQ_DELAY_MS is it asked.
+#define SEC_REQ_DELAY_MS 5000
+
+static esp_bd_addr_t s_peer;            // the connected phone
+static volatile bool s_peer_bonded;     // it was bonded when it connected
+static esp_timer_handle_t s_sec_timer;
+
+static void sec_timer_cb(void *arg)
+{
+    if (s_link_up && !s_encrypted && s_peer_bonded) {
+        link_event("sec request (the phone did not encrypt within %d ms)", SEC_REQ_DELAY_MS);
+        esp_ble_set_encryption(s_peer, ESP_BLE_SEC_ENCRYPT_NO_MITM);
+    }
 }
 
 static void set_state(tw_ble_state_t s);
@@ -515,7 +577,15 @@ static void gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param)
             request_fast_interval(param->ble_security.auth_cmpl.bd_addr);
         } else {
             g_last_auth_status = param->ble_security.auth_cmpl.fail_reason;
-            link_event("auth=fail reason=0x%x", param->ble_security.auth_cmpl.fail_reason);
+            int irks;
+            bool still = bond_lookup(param->ble_security.auth_cmpl.bd_addr, &irks);
+            link_event("auth=fail reason=0x%x addr=%s bonded_at_connect=%d bonds=%d ids=%d", param->ble_security.auth_cmpl.fail_reason,
+                       addr_kind(param->ble_security.auth_cmpl.bd_addr, param->ble_security.auth_cmpl.addr_type), s_peer_bonded,
+                       ble_bond_count(), irks);
+            if (s_peer_bonded && !still) {
+                // Bluedroid removed this phone's bond because of the failure (see SEC_REQ_DELAY_MS above).
+                link_event("bond=removed-by-stack reason=0x%x", param->ble_security.auth_cmpl.fail_reason);
+            }
             if (s_pairing_open && s_pairing_attempt) {
                 link_event("pairing=failed reason=0x%x", param->ble_security.auth_cmpl.fail_reason);
                 led_flash_result(false);
@@ -533,6 +603,10 @@ static void gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param)
         }
         link_event("conn status=%d interval=%d latency=%d", param->update_conn_params.status,
                    param->update_conn_params.conn_int, param->update_conn_params.latency);
+        break;
+    case ESP_GAP_BLE_KEY_EVT:
+        // Keys exchanged while pairing; 0x2 (PID) is the phone's identity key (IRK + identity address).
+        link_event("key type=0x%x", param->ble_security.ble_key.key_type);
         break;
     case ESP_GAP_BLE_REMOVE_BOND_DEV_COMPLETE_EVT:
         ESP_LOGI(TAG, "bond removed");
@@ -567,8 +641,15 @@ static void gatts_cb(esp_gatts_cb_event_t event, esp_gatt_if_t gatts_if, esp_ble
         // asked for as accepted), so only bonded phones are asked.
         // A new phone starts pairing itself (it needs encryption for the HID service); asking for it here would send a
         // Security Request without MITM, and Android then failed the passkey pairing at once (confirm value error).
-        if (is_bonded(param->connect.remote_bda)) {
-            esp_ble_set_encryption(param->connect.remote_bda, ESP_BLE_SEC_ENCRYPT_NO_MITM);
+        // A bonded phone is asked only if it has not encrypted by itself after a while (see SEC_REQ_DELAY_MS).
+        memcpy(s_peer, param->connect.remote_bda, sizeof(esp_bd_addr_t));
+        int irks;
+        s_peer_bonded = bond_lookup(param->connect.remote_bda, &irks);
+        link_event("connect addr=%s bonded=%d bonds=%d ids=%d", addr_kind(param->connect.remote_bda, param->connect.ble_addr_type),
+                   s_peer_bonded, ble_bond_count(), irks);
+        esp_timer_stop(s_sec_timer);
+        if (s_peer_bonded) {
+            esp_timer_start_once(s_sec_timer, (uint64_t)SEC_REQ_DELAY_MS * 1000);
         }
         request_fast_interval(param->connect.remote_bda);
     }
@@ -591,6 +672,7 @@ static void hidd_cb(void *handler_args, esp_event_base_t base, int32_t id, void 
                  esp_hid_disconnect_reason_str(esp_hidd_dev_transport_get(param->disconnect.dev), param->disconnect.reason));
         s_link_up = false;
         s_encrypted = false;
+        esp_timer_stop(s_sec_timer);
         companion_reset();
         g_last_disconnect_reason = param->disconnect.reason;
         g_conn_interval = 0;
@@ -642,6 +724,8 @@ static void ble_init(void)
 
     const esp_timer_create_args_t timer_args = {.callback = pairing_timer_cb, .name = "pairing"};
     ESP_ERROR_CHECK(esp_timer_create(&timer_args, &s_pairing_timer));
+    const esp_timer_create_args_t sec_args = {.callback = sec_timer_cb, .name = "secreq"};
+    ESP_ERROR_CHECK(esp_timer_create(&sec_args, &s_sec_timer));
     config_adv(false);  // pairing starts closed
     config_scan_rsp();
 

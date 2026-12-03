@@ -7,7 +7,7 @@
 
 #include "esp_gatts_api.h"
 
-#define TW_FW_VERSION "0.4.2"
+#define TW_FW_VERSION "0.4.3"
 #define TW_PROTO_VERSION 1
 
 typedef enum {
@@ -23,6 +23,7 @@ typedef enum {
 tw_ble_state_t ble_state(void);
 const char *ble_state_name(tw_ble_state_t s);
 int ble_bond_count(void);
+int ble_bond_irk_count(void);  // bonds holding the phone's identity key (IRK)
 void ble_forget_bonds(void);
 // The advertised Bluetooth name ("Twinput", the same on every dongle).
 const char *ble_device_name(void);
