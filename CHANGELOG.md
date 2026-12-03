@@ -3,6 +3,22 @@
 Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `---` line and the Korean notes. `## [Unreleased]` collects the changes for the next release; `scripts/release.ps1 X.Y.Z` renames it to the new version and date. The app's update window (current language only) and the GitHub release notes show the entry as written (the app UI is available in Korean and English).
 버전마다 `## [X.Y.Z] - 날짜` 항목을 두고, 영문 설명 다음에 `---` 줄과 한글 설명을 씁니다. `## [Unreleased]`에는 다음 릴리스의 변경 내용을 모아 두고, `scripts/release.ps1 X.Y.Z`가 이를 새 버전과 날짜로 바꿉니다. 업데이트 창에는 현재 언어 부분만, GitHub 릴리스 노트에는 이 내용이 그대로 나옵니다.
 
+## [0.14.2] - 2026-12-03
+
+This release carries dongle firmware 0.4.3. Update the dongle from the settings window (**Dongle** page) after installing.
+
+### Fixed
+- A phone that went out of range sometimes could not reconnect, and had to be removed from the phone's Bluetooth settings and paired again (seen on iPhone). When a paired phone reconnected, the dongle immediately asked it to start security; if the link dropped at that moment, the Bluetooth stack treated it as a failed pairing and deleted the phone's keys. Firmware 0.4.3 lets the paired phone encrypt the link by itself and asks only if it has not done so after 5 seconds. Not yet confirmed on a phone.
+- The dongle now reports more detail when a connection or pairing fails, to help find the cause.
+
+---
+
+이 릴리스에는 동글 펌웨어 0.4.3이 들어 있습니다. 설치한 뒤 설정 창(**동글** 페이지)에서 동글을 업데이트하세요.
+
+### 수정
+- 범위 밖으로 나갔던 폰이 돌아와도 다시 연결되지 않아, 폰의 블루투스 설정에서 삭제하고 다시 페어링해야 하는 경우가 있었습니다(아이폰에서 확인). 페어링된 폰이 다시 연결되면 동글이 곧바로 보안 절차를 요청했는데, 그 순간 연결이 끊기면 블루투스 스택이 이를 페어링 실패로 보고 그 폰의 키를 지웠습니다. 펌웨어 0.4.3은 페어링된 폰이 스스로 연결을 암호화하도록 기다리고, 5초가 지나도 하지 않을 때만 요청합니다. 실제 폰에서는 아직 확인하지 못했습니다.
+- 연결이나 페어링이 실패할 때 동글이 원인을 찾는 데 도움이 되는 정보를 더 자세히 알립니다.
+
 ## [0.14.1] - 2026-12-02
 
 This release carries dongle firmware 0.4.2. Update the dongle from the settings window (**Dongle** page) after installing.
