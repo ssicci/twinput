@@ -248,6 +248,9 @@ USB 케이블 연결을 켤까요?</value></data>
   <data name="Group_Pairings" xml:space="preserve"><value>페어링된 폰</value></data>
   <data name="Group_Companion" xml:space="preserve"><value>Twinput 도우미</value></data>
   <data name="Group_Guard" xml:space="preserve"><value>오진입 방지</value></data>
+  <data name="Group_Feedback" xml:space="preserve"><value>표시</value></data>
+  <data name="Card_EdgeEffect" xml:space="preserve"><value>경계 전환 표시</value></data>
+  <data name="Card_EdgeEffect_Desc" xml:space="preserve"><value>폰과 PC 사이를 넘나들 때 경계선에 방향 화살표를 잠깐 보여줍니다.</value></data>
   <data name="Group_Hotkey" xml:space="preserve"><value>노트북으로 돌아오기</value></data>
   <data name="Group_Appearance" xml:space="preserve"><value>언어와 시작</value></data>
   <data name="Group_Updates" xml:space="preserve"><value>업데이트</value></data>

@@ -55,6 +55,8 @@ public sealed class ModeController
     public InputMode Mode { get; private set; } = InputMode.Laptop;
     /// <summary>모드가 바뀔 때 발생 (UI 갱신용).</summary>
     public event Action<InputMode>? ModeChanged;
+    /// <summary>경계를 넘어 모드가 바뀔 때 발생 (진입·복귀·비상 복귀 모두). 넘은 폰 자리와 바뀐 뒤의 모드. 경계 전환 표시용.</summary>
+    public event Action<ResolvedSlot, InputMode>? Crossed;
 
     /// <summary>
     /// 지금 모니터 구성의 폰 자리. 폰 모드 중에 바꾸면 먼저 노트북으로 복귀한다(복귀 위치는 들어갈 때의 폰 자리).
@@ -264,6 +266,7 @@ public sealed class ModeController
         Mode = InputMode.Phone;
         _link.Enter(ratio, PhoneSides.EntryEdge(slot.Side));   // 비율은 폰 자리 구간 안의 상대 위치 = 진입 경계를 따른 위치
         ModeChanged?.Invoke(Mode);
+        Crossed?.Invoke(_entrySlot, Mode);
     }
 
     private void LeavePhoneMode()
@@ -273,6 +276,6 @@ public sealed class ModeController
         _phoneButtons = PhoneMouseButtons.None;
         _phoneKeys.Clear();
         try { _link.Leave(); }
-        finally { ModeChanged?.Invoke(Mode); }
+        finally { ModeChanged?.Invoke(Mode); Crossed?.Invoke(_entrySlot, Mode); }
     }
 }

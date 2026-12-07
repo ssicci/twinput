@@ -248,6 +248,9 @@ Continue?</value></data>
   <data name="Group_Pairings" xml:space="preserve"><value>Paired phones</value></data>
   <data name="Group_Companion" xml:space="preserve"><value>Twinput Companion</value></data>
   <data name="Group_Guard" xml:space="preserve"><value>Accidental entry guard</value></data>
+  <data name="Group_Feedback" xml:space="preserve"><value>Feedback</value></data>
+  <data name="Card_EdgeEffect" xml:space="preserve"><value>Show edge crossing effect</value></data>
+  <data name="Card_EdgeEffect_Desc" xml:space="preserve"><value>Briefly shows direction arrows on the edge line when you move between the phone and the PC.</value></data>
   <data name="Group_Hotkey" xml:space="preserve"><value>Return to the laptop</value></data>
   <data name="Group_Appearance" xml:space="preserve"><value>Language and startup</value></data>
   <data name="Group_Updates" xml:space="preserve"><value>Updates</value></data>

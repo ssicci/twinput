@@ -262,6 +262,10 @@ public sealed class SettingsViewModel : Observable, IDisposable
             new ButtonCardVm("guard-reset", "Card_GuardReset", "Card_GuardReset_Desc", () => L.T("Card_GuardReset_Button"),
                 new RelayCommand(() => { SetGuard(EntryGuard.Default); RefreshAll(); })),
         }),
+        new GroupVm("Group_Feedback", new CardVm[]
+        {
+            new ToggleCardVm("edge-effect", "Card_EdgeEffect", "Card_EdgeEffect_Desc", () => _settings.EdgeCrossingEffect, on => _settings.EdgeCrossingEffect = on),
+        }),
         new GroupVm("Group_Hotkey", new CardVm[]
         {
             new InfoCardVm("hotkey", "Card_Hotkey", "Card_Hotkey_Desc", () => "Ctrl + Alt + Esc"),

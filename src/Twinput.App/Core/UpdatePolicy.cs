@@ -108,6 +108,8 @@ public sealed class SettingsStore
         public bool? LegacyNoticeShown { get; set; }
         /// <summary>연결된 동안 폰 화면 켜짐 유지. 없으면 켜짐(기본).</summary>
         public bool? KeepScreenOn { get; set; }
+        /// <summary>경계 전환 표시. 없으면 켜짐(기본).</summary>
+        public bool? EdgeCrossingEffect { get; set; }
         /// <summary>USB 케이블 연결(USB 디버깅 필요) 사용. 없으면 꺼짐(기본) — 기본 연결은 동글이다.</summary>
         public bool? UsbLinkEnabled { get; set; }
         /// <summary>동글 펌웨어 업데이트가 있다고 마지막으로 알린 버전 (같은 버전은 다시 알리지 않는다).</summary>
@@ -245,6 +247,13 @@ public sealed class SettingsStore
     {
         get => Read().KeepScreenOn ?? true;
         set { var d = Read(); d.KeepScreenOn = value; Write(d); }
+    }
+
+    /// <summary>폰 경계를 넘을 때 경계선에 방향 화살표를 잠깐 보여 줄지. 기본값 true.</summary>
+    public bool EdgeCrossingEffect
+    {
+        get => Read().EdgeCrossingEffect ?? true;
+        set { var d = Read(); d.EdgeCrossingEffect = value; Write(d); }
     }
 
     /// <summary>"PhoneEdge 가 Twinput 으로 바뀌었다" 안내를 이미 보여 줬는지 (한 번만 보여 준다).</summary>

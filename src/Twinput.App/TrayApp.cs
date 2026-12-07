@@ -29,6 +29,7 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
     private readonly Autostart? _autostart;
     private readonly SettingsViewModel _settingsVm;
     private SettingsWindow? _settingsWindow;
+    private EdgeCrossingOverlay? _edgeOverlay;
     private bool _companionPresent, _companionAutoTried;
     private bool _companionBusy;
     private bool _paused, _shutdown, _problemShown;
@@ -53,6 +54,12 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
         var screen = new Win32Screen();
         _controller = new ModeController(_link, screen, settings.Guard);
         _controller.ModeChanged += mode => { Logger.Info($"모드 → {mode}"); RefreshTray(); };
+        _controller.Crossed += (slot, to) =>
+        {
+            if (!settings.EdgeCrossingEffect || _shutdown) return;
+            _edgeOverlay ??= new EdgeCrossingOverlay();
+            _edgeOverlay.Play(slot, to);
+        };
         _link.DongleFirmwareChanged += _ => PostUi(MaybeNotifyFirmware);
         _link.StateChanged += s => PostUi(() => { Logger.Info($"링크 상태 → {s}"); _controller.OnLinkStateChanged(s); OnLinkChanged(); });
         _link.ExitRequested += y => PostUi(() => _controller.OnExitRequested(y));
