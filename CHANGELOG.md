@@ -3,6 +3,16 @@
 Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `---` line and the Korean notes. `## [Unreleased]` collects the changes for the next release; `scripts/release.ps1 X.Y.Z` renames it to the new version and date. The app's update window (current language only) and the GitHub release notes show the entry as written (the app UI is available in Korean and English).
 버전마다 `## [X.Y.Z] - 날짜` 항목을 두고, 영문 설명 다음에 `---` 줄과 한글 설명을 씁니다. `## [Unreleased]`에는 다음 릴리스의 변경 내용을 모아 두고, `scripts/release.ps1 X.Y.Z`가 이를 새 버전과 날짜로 바꿉니다. 업데이트 창에는 현재 언어 부분만, GitHub 릴리스 노트에는 이 내용이 그대로 나옵니다.
 
+## [0.15.1] - 2026-12-07
+
+### Changed
+- The edge crossing effect is easier to notice: a thicker, solid accent-colored band, larger arrows with a faint shadow so they show on light backgrounds, and full brightness held for most of the half second instead of a brief peak.
+
+---
+
+### 변경
+- 경계 전환 표시가 더 눈에 잘 띕니다. 띠가 더 두껍고 진한 강조색이 되었고, 화살표가 커졌으며 밝은 배경에서도 보이도록 옅은 그림자가 생겼습니다. 0.5초 동안 잠깐 밝아졌다 사라지는 대신 대부분의 시간을 최대 밝기로 유지합니다.
+
 ## [0.15.0] - 2026-12-07
 
 ### Added
