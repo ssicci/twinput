@@ -3,6 +3,16 @@
 Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `---` line and the Korean notes. `## [Unreleased]` collects the changes for the next release; `scripts/release.ps1 X.Y.Z` renames it to the new version and date. The app's update window (current language only) and the GitHub release notes show the entry as written (the app UI is available in Korean and English).
 버전마다 `## [X.Y.Z] - 날짜` 항목을 두고, 영문 설명 다음에 `---` 줄과 한글 설명을 씁니다. `## [Unreleased]`에는 다음 릴리스의 변경 내용을 모아 두고, `scripts/release.ps1 X.Y.Z`가 이를 새 버전과 날짜로 바꿉니다. 업데이트 창에는 현재 언어 부분만, GitHub 릴리스 노트에는 이 내용이 그대로 나옵니다.
 
+## [0.15.0] - 2026-12-07
+
+### Added
+- **Edge crossing effect.** When the pointer moves to the phone or comes back, the phone's edge on the PC screen glows briefly (0.5 s) with small dotted arrows pointing the way focus went, so you can tell at a glance which side now has the mouse and keyboard. It also shows on an emergency return. Turn it off in the settings window (**Input** page, **Show edge crossing effect**).
+
+---
+
+### 추가
+- **경계 전환 표시.** 포인터가 폰으로 넘어가거나 돌아올 때, PC 화면의 폰 쪽 경계선이 잠깐(0.5초) 빛나면서 포커스가 넘어간 방향으로 작은 점 화살표가 나타납니다. 지금 마우스와 키보드가 어느 쪽에 있는지 한눈에 알 수 있습니다. 비상 복귀할 때도 나타납니다. 설정 창(**입력** 페이지, **경계 전환 표시**)에서 끌 수 있습니다.
+
 ## [0.14.2] - 2026-12-03
 
 This release carries dongle firmware 0.4.3. Update the dongle from the settings window (**Dongle** page) after installing.
