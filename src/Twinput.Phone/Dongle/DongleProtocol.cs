@@ -125,6 +125,28 @@ public static class DongleProtocol
     /// <summary><c>N &lt;6 digits&gt;</c>: the passkey the phone shows, for keyboard-entry pairing (firmware 0.2.1+).</summary>
     public static string PasskeyAnswer(string passkey) => "N " + passkey;
 
+    /// <summary>First firmware with media keys (<c>C</c>) and a settable name (<c>L</c>, <c>name=Twinput-…</c>).</summary>
+    public static readonly System.Version MediaAndNameFirmware = new(0, 5, 0);
+
+    /// <summary>True when the STATUS <c>fw=</c> value is <see cref="MediaAndNameFirmware"/> or later.</summary>
+    public static bool SupportsMediaAndName(string? firmware)
+        => System.Version.TryParse(firmware, out var v) && v >= MediaAndNameFirmware;
+
+    /// <summary><c>C &lt;usage hex&gt; &lt;1|0&gt;</c>: one media key (Consumer page usage) pressed or released (firmware 0.5.0+).</summary>
+    public static string ConsumerKey(ushort usage, bool down)
+        => string.Create(CultureInfo.InvariantCulture, $"C {usage:X} {(down ? 1 : 0)}");
+
+    /// <summary><c>L &lt;suffix&gt;</c>: stores the name suffix; <c>L</c> alone returns to the default name (firmware 0.5.0+).</summary>
+    public static string SetName(string suffix) => suffix.Length == 0 ? "L" : "L " + suffix;
+
+    /// <summary>Parses <c>EVENT name=&lt;full name&gt;</c>, the dongle's answer to <c>L</c>. Null for any other line.</summary>
+    public static string? ParseNameEvent(string line)
+    {
+        if (!line.StartsWith("EVENT name=", StringComparison.Ordinal)) return null;
+        var name = ParseFields(line.AsSpan(6)).GetValueOrDefault("name");
+        return string.IsNullOrEmpty(name) ? null : name;
+    }
+
     /// <summary>Parses <c>EVENT ble=&lt;state&gt;</c>. Null for any other line (other events are diagnostics only).</summary>
     public static DongleBle? ParseBleEvent(string line)
     {

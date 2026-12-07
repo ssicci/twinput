@@ -489,9 +489,15 @@ public sealed class AdbPhoneLink : IPhoneLink, ISuspendableLink
         _queue.Writer.TryWrite(new Cmd(CmdKind.Keyboard) { C = modifiers, Keys = packed });
     }
 
+    /// <summary>미디어 키: scrcpy 제어 소켓의 INJECT_KEYCODE 로 안드로이드 키코드를 주입한다.</summary>
+    public void SendConsumerKey(ushort usage, bool down)
+    {
+        if (State == PhoneLinkState.Ready) _queue.Writer.TryWrite(new Cmd(CmdKind.Consumer) { A = usage, B = down ? 1 : 0 });
+    }
+
     // ---- 작업 스레드 ----
 
-    private enum CmdKind : byte { Enter, Leave, Mouse, Keyboard, Resize, CreateDevices, Reset, CalibrateHome, CalibrateStep, SetGain, SetHomeSettle }
+    private enum CmdKind : byte { Enter, Leave, Mouse, Keyboard, Resize, CreateDevices, Reset, CalibrateHome, CalibrateStep, SetGain, SetHomeSettle, Consumer }
 
     private readonly record struct Cmd(CmdKind Kind)
     {
@@ -524,6 +530,7 @@ public sealed class AdbPhoneLink : IPhoneLink, ISuspendableLink
                                 for (int i = 0; i < 6; i++) keys[i] = (byte)(c.Keys >> (8 * i));
                                 _processor.Keyboard((byte)c.C, keys);
                                 break;
+                            case CmdKind.Consumer: _processor.Consumer((ushort)c.A, c.B != 0); break;
                             case CmdKind.Resize: _processor.Resize(c.A, c.B); break;
                             case CmdKind.CreateDevices: _processor.CreateDevices(); break;
                             case CmdKind.Reset: _processor.Reset(); break;

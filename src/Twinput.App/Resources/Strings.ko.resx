@@ -245,6 +245,17 @@ USB 케이블 연결을 켤까요?</value></data>
   <data name="Group_PhonePosition" xml:space="preserve"><value>폰 위치</value></data>
   <data name="Group_PhoneScreen" xml:space="preserve"><value>폰 화면</value></data>
   <data name="Group_Firmware" xml:space="preserve"><value>펌웨어</value></data>
+  <data name="Group_DongleName" xml:space="preserve"><value>이름</value></data>
+  <data name="Card_DongleName" xml:space="preserve"><value>동글 이름</value></data>
+  <data name="DongleName_Current" xml:space="preserve"><value>현재 이름: {0}</value></data>
+  <data name="DongleName_Save" xml:space="preserve"><value>이름 변경</value></data>
+  <data name="DongleName_Restore" xml:space="preserve"><value>기본 이름으로</value></data>
+  <data name="DongleName_Invalid" xml:space="preserve"><value>영문, 숫자, -, _ 만 1~12자로 쓸 수 있습니다.</value></data>
+  <data name="DongleName_Failed" xml:space="preserve"><value>이름을 바꾸지 못했습니다. 동글이 꽂혀 있는지 확인하고 다시 시도하세요.</value></data>
+  <data name="DongleName_Note" xml:space="preserve"><value>이미 페어링된 폰은 다시 페어링하기 전까지 예전 이름을 보여 줄 수 있습니다.</value></data>
+  <data name="DongleName_NoDongle" xml:space="preserve"><value>이름을 바꾸려면 Twinput 동글을 꽂으세요.</value></data>
+  <data name="DongleName_TooOld" xml:space="preserve"><value>이름을 바꾸려면 동글 펌웨어를 업데이트하세요.</value></data>
+  <data name="Pairing_OpenNamed" xml:space="preserve"><value>폰의 블루투스 설정에서 “{0}” 기기를 선택하세요.</value></data>
   <data name="Group_Pairings" xml:space="preserve"><value>페어링된 폰</value></data>
   <data name="Group_Companion" xml:space="preserve"><value>Twinput 도우미</value></data>
   <data name="Group_Guard" xml:space="preserve"><value>오진입 방지</value></data>

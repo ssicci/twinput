@@ -112,6 +112,33 @@ public sealed class FakePhoneLink : IPhoneLink
         DongleFirmwareChanged?.Invoke(fw);
     }
 
+    // ---- 동글 이름 흉내 (개발용) ----
+    private string? _dongleName;
+    public string? DongleName => _dongleName;
+    public event Action<string?>? DongleNameChanged;
+    /// <summary>true 면 다음 이름 변경이 실패한다.</summary>
+    public bool DongleNameWriteFails { get; set; }
+    /// <summary>마지막으로 SetDongleNameAsync 에 넘어온 뒷부분 (테스트·개발용).</summary>
+    public string? LastSuffixWritten { get; private set; }
+
+    /// <summary>개발 메뉴·테스트용: 동글 이름을 바꾼다 (null: 알 수 없음).</summary>
+    public void SetDongleName(string? name)
+    {
+        _dongleName = name;
+        DongleNameChanged?.Invoke(name);
+    }
+
+    public Task<bool> SetDongleNameAsync(string suffix)
+    {
+        LastSuffixWritten = suffix;
+        if (_dongleName == null || DongleNameWriteFails) return Task.FromResult(false);
+        if (suffix.Length != 0 && !DongleNames.IsValidSuffix(suffix)) return Task.FromResult(false);
+        SetDongleName(DongleNames.Prefix + (suffix.Length == 0 ? "3F2A" : suffix));
+        return Task.FromResult(true);
+    }
+
+    public void SendConsumerKey(ushort usage, bool down) => _log($"[fake] 미디어 키 0x{usage:X2} {(down ? "누름" : "뗌")}");
+
     public async Task<bool> UpdateDongleFirmwareAsync(IProgress<double>? progress, CancellationToken cancellationToken)
     {
         if (_firmware is not { } fw) return false;

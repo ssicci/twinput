@@ -7,7 +7,7 @@
 
 #include "esp_gatts_api.h"
 
-#define TW_FW_VERSION "0.4.3"
+#define TW_FW_VERSION "0.5.0"
 #define TW_PROTO_VERSION 1
 
 typedef enum {
@@ -18,6 +18,12 @@ typedef enum {
 
 #define TW_KB_REPORT_LEN 8     // modifiers, reserved, 6 keys
 #define TW_MOUSE_REPORT_LEN 6  // buttons, X (int16 LE), Y (int16 LE), wheel (int8)
+#define TW_CONSUMER_REPORT_LEN 2  // one Consumer page usage (uint16 LE), 0 = none (firmware 0.5.0+)
+
+// Dongle name: TW_NAME_PREFIX + a suffix of 1-TW_NAME_SUFFIX_MAX ASCII letters, digits, '-' or '_' (firmware 0.5.0+).
+#define TW_NAME_PREFIX "Twinput-"
+#define TW_NAME_SUFFIX_MAX 12
+#define TW_NAME_MAX (sizeof(TW_NAME_PREFIX) - 1 + TW_NAME_SUFFIX_MAX)  // 20
 
 // BLE side (main.c)
 tw_ble_state_t ble_state(void);
@@ -25,8 +31,14 @@ const char *ble_state_name(tw_ble_state_t s);
 int ble_bond_count(void);
 int ble_bond_irk_count(void);  // bonds holding the phone's identity key (IRK)
 void ble_forget_bonds(void);
-// The advertised Bluetooth name ("Twinput", the same on every dongle).
+// The advertised Bluetooth name: "Twinput-" + the user's suffix (NVS), or by default the last 4 hex digits of the
+// Bluetooth address, e.g. "Twinput-3F2A".
 const char *ble_device_name(void);
+// True when the suffix is 1-TW_NAME_SUFFIX_MAX ASCII letters, digits, '-' or '_'.
+bool ble_name_suffix_valid(const char *suffix);
+// Stores the suffix in NVS and applies the new name at once (GAP name, advertisement, scan response).
+// NULL or "" clears the stored suffix (back to the default name). False when invalid or NVS fails (nothing changes).
+bool ble_set_name_suffix(const char *suffix);
 // New phones may pair only while pairing is open (passkey entry, MITM-protected). Bonded phones always reconnect.
 void ble_pairing_open(int seconds);
 void ble_pairing_close(void);
@@ -45,6 +57,7 @@ uint8_t ble_io_cap(void);
 // Both block until the report has gone to the controller. Return false when not connected or on error.
 bool ble_send_keyboard(const uint8_t report[TW_KB_REPORT_LEN]);
 bool ble_send_mouse(const uint8_t report[TW_MOUSE_REPORT_LEN]);
+bool ble_send_consumer(uint16_t usage);
 
 // USB serial link (link.c)
 void link_start(void);

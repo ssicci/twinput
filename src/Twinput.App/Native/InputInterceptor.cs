@@ -94,7 +94,8 @@ internal sealed class InputInterceptor : IDisposable
             try
             {
                 var k = (KBDLLHOOKSTRUCT*)lParam;
-                if ((k->Flags & LLKHF_INJECTED) == 0
+                // 주입된 키는 통과시키되, 미디어 키는 Windows 가 HID Consumer 키를 다시 주입한 것이므로 컨트롤러가 본다.
+                if (((k->Flags & LLKHF_INJECTED) == 0 || ModeController.IsMediaVk((int)k->VkCode))
                     && _controller.OnKey((int)k->VkCode, (int)k->ScanCode, (k->Flags & LLKHF_EXTENDED) != 0, (k->Flags & LLKHF_UP) == 0))
                     return 1;
             }

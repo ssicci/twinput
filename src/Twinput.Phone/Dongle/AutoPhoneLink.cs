@@ -165,6 +165,15 @@ public sealed class AutoPhoneLink : IPhoneLink
     public Task<bool> SubmitPasskeyAsync(string passkey) => _dongle.SubmitPasskeyAsync(passkey);
     public void ClosePairing() => _dongle.ClosePairing();
     public Task<bool> ForgetPairedPhonesAsync() => _dongle.ForgetPairedPhonesAsync();
+
+    // The name belongs to the dongle too.
+    public string? DongleName => _dongle.DongleName;
+    public event Action<string?>? DongleNameChanged
+    {
+        add => _dongle.DongleNameChanged += value;
+        remove => _dongle.DongleNameChanged -= value;
+    }
+    public Task<bool> SetDongleNameAsync(string suffix) => _dongle.SetDongleNameAsync(suffix);
     public (int Width, int Height)? ChosenScreenSize
     {
         get => _dongle.ChosenScreenSize;
@@ -268,6 +277,7 @@ public sealed class AutoPhoneLink : IPhoneLink
     public void Leave() => Active.Leave();
     public void SendMouse(int dx, int dy, PhoneMouseButtons buttons, int wheel) => Active.SendMouse(dx, dy, buttons, wheel);
     public void SendKeyboard(byte modifiers, ReadOnlySpan<byte> keys) => Active.SendKeyboard(modifiers, keys);
+    public void SendConsumerKey(ushort usage, bool down) => Active.SendConsumerKey(usage, down);
 
     public async ValueTask DisposeAsync()
     {

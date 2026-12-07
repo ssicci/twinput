@@ -10,7 +10,24 @@ namespace Twinput.Phone.Protocol;
 /// </summary>
 public static class ControlMessages
 {
+    public const byte TypeInjectKeycode = 0;
     public const byte TypeUhidCreate = 12;
+
+    /// <summary>Android KeyEvent.ACTION_DOWN / ACTION_UP.</summary>
+    public const byte KeyActionDown = 0;
+    public const byte KeyActionUp = 1;
+
+    /// <summary>INJECT_KEYCODE: type(1) action(1) keycode(4) repeat(4) metastate(4). 키를 폰의 InputManager 로 바로 주입한다.</summary>
+    public static byte[] InjectKeycode(byte action, int keycode, int repeat = 0, int metaState = 0)
+    {
+        var buf = new byte[14];
+        buf[0] = TypeInjectKeycode;
+        buf[1] = action;
+        BinaryPrimitives.WriteInt32BigEndian(buf.AsSpan(2), keycode);
+        BinaryPrimitives.WriteInt32BigEndian(buf.AsSpan(6), repeat);
+        BinaryPrimitives.WriteInt32BigEndian(buf.AsSpan(10), metaState);
+        return buf;
+    }
     public const byte TypeUhidInput = 13;
     public const byte TypeUhidDestroy = 14;
 

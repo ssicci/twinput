@@ -236,6 +236,28 @@
         </StackPanel>
     </DataTemplate>
 
+    <!-- 동글 이름 -->
+    <DataTemplate DataType="{x:Type local:DongleNamePanelVm}">
+        <StackPanel>
+            <TextBlock Text="{Binding ReasonText}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                       Visibility="{Binding ShowReason, Converter={StaticResource BoolToVis}}" />
+            <StackPanel Visibility="{Binding IsEditable, Converter={StaticResource BoolToVis}}" IsEnabled="{Binding ControlsEnabled}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding PrefixText}" VerticalAlignment="Center" FontFamily="Consolas" FontSize="16" Margin="0,0,2,0" />
+                    <TextBox Text="{Binding SuffixText, UpdateSourceTrigger=PropertyChanged}" MaxLength="{Binding MaxLength}" Width="180"
+                             FontFamily="Consolas" AutomationProperties.AutomationId="dongle-name-suffix" />
+                </StackPanel>
+                <TextBlock Text="{Binding ErrorText}" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                           Visibility="{Binding ShowError, Converter={StaticResource BoolToVis}}" />
+                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                    <Button Content="{Binding SaveText}" Command="{Binding SaveCommand}" Margin="0,0,8,0" AutomationProperties.AutomationId="dongle-name-save" />
+                    <Button Content="{Binding RestoreText}" Command="{Binding RestoreCommand}" AutomationProperties.AutomationId="dongle-name-restore" />
+                </StackPanel>
+                <TextBlock Text="{Binding NoteText}" TextWrapping="Wrap" Margin="0,10,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            </StackPanel>
+        </StackPanel>
+    </DataTemplate>
+
     <!-- 폰 도우미 앱 받기 (QR) -->
     <DataTemplate DataType="{x:Type local:QrPanelVm}">
         <StackPanel>

@@ -81,7 +81,7 @@ public sealed class PairingPanelVm : Observable
             return _display.View switch
             {
                 PairingView.Starting => L.T("Pairing_Starting"),
-                PairingView.Open => L.F("Pairing_Open", device),
+                PairingView.Open => _link.DongleName is { } name ? L.F("Pairing_OpenNamed", name) : L.F("Pairing_Open", device),
                 PairingView.Passkey => L.T(_submitting ? "Pairing_Submitting" : "Pairing_PasskeyHint"),
                 PairingView.Paired => L.T("Pairing_Paired"),
                 PairingView.Failed => L.T("Pairing_Failed"),

@@ -154,6 +154,28 @@ public interface IPhoneLink : IAsyncDisposable
     Task<bool> UpdateDongleFirmwareAsync(IProgress<double>? progress, CancellationToken cancellationToken) => Task.FromResult(false);
 
     /// <summary>
+    /// 꽂혀 있는 Twinput 동글의 광고 이름 전체 (예: "Twinput-3F2A"). 동글이 없거나, 이름을 알 수 없거나(이름 변경을 모르는 옛 펌웨어),
+    /// 지원하지 않는 구현은 null. 값이 바뀌면 <see cref="DongleNameChanged"/> 가 발생한다.
+    /// </summary>
+    string? DongleName => null;
+
+    event Action<string?>? DongleNameChanged { add { } remove { } }
+
+    /// <summary>
+    /// 동글 이름의 뒷부분(<see cref="DongleNames.Prefix"/> 뒤)을 바꿔 동글에 저장한다. 다음 광고부터 새 이름이 쓰인다.
+    /// <paramref name="suffix"/> 는 <see cref="DongleNames.IsValidSuffix"/> 를 통과해야 한다. 빈 문자열이면 기본 이름(주소 끝 4자리)으로 되돌린다.
+    /// 바꿨으면 true, 동글이 없거나 형식이 틀리거나 펌웨어가 지원하지 않으면 false. UI 스레드에서 await 한다.
+    /// </summary>
+    Task<bool> SetDongleNameAsync(string suffix) => Task.FromResult(false);
+
+    /// <summary>
+    /// 미디어 키(HID Consumer 페이지 0x0C) 한 건의 눌림/뗌. 폰 모드에서만 부른다.
+    /// <paramref name="usage"/>: <see cref="ConsumerUsage"/> 의 값. 지원하지 않는 구현은 무시한다.
+    /// 훅 스레드에서 호출되므로 즉시 반환한다. Leave 는 눌린 미디어 키도 뗀다.
+    /// </summary>
+    void SendConsumerKey(ushort usage, bool down) { }
+
+    /// <summary>
     /// 폰 감시와 연결을 시작한다. 폰이 없어도 실패하지 않고, 연결·끊김·재연결을
     /// StateChanged 로 알리며 Dispose 될 때까지 계속 동작한다.
     /// </summary>

@@ -24,6 +24,38 @@ internal sealed class PhoneInputProcessor(Action<byte[]> send, Action<double> ex
 
     private PhoneMouseButtons _buttons;
     private bool _keysDown;
+    private readonly List<int> _mediaHeld = [];   // Android keycodes injected as down and not yet up
+
+    /// <summary>미디어 키(HID Consumer usage)에 맞는 안드로이드 키코드. 모르는 usage 는 null.</summary>
+    public static int? AndroidKeycode(ushort usage) => usage switch
+    {
+        ConsumerUsage.VolumeUp => 24,        // KEYCODE_VOLUME_UP
+        ConsumerUsage.VolumeDown => 25,      // KEYCODE_VOLUME_DOWN
+        ConsumerUsage.Mute => 164,           // KEYCODE_VOLUME_MUTE
+        ConsumerUsage.PlayPause => 85,       // KEYCODE_MEDIA_PLAY_PAUSE
+        ConsumerUsage.NextTrack => 87,       // KEYCODE_MEDIA_NEXT
+        ConsumerUsage.PreviousTrack => 88,   // KEYCODE_MEDIA_PREVIOUS
+        ConsumerUsage.Stop => 86,            // KEYCODE_MEDIA_STOP
+        _ => null,
+    };
+
+    /// <summary>
+    /// 미디어 키 한 건. scrcpy 의 INJECT_KEYCODE 로 눌림은 ACTION_DOWN, 뗌은 ACTION_UP 을 주입한다 (UHID 키보드에는 Consumer 리포트가 없다).
+    /// 폰 모드에서만, 뗌은 눌림을 보낸 키에만 보낸다.
+    /// </summary>
+    public void Consumer(ushort usage, bool down)
+    {
+        if (!InPhoneMode || AndroidKeycode(usage) is not int keycode) return;
+        if (down)
+        {
+            if (!_mediaHeld.Contains(keycode)) _mediaHeld.Add(keycode);
+            send(ControlMessages.InjectKeycode(ControlMessages.KeyActionDown, keycode));
+        }
+        else if (_mediaHeld.Remove(keycode))
+        {
+            send(ControlMessages.InjectKeycode(ControlMessages.KeyActionUp, keycode));
+        }
+    }
 
     /// <summary>가상 입력 장치를 만든다 (연결 직후 1회).</summary>
     public void CreateDevices()
@@ -98,6 +130,7 @@ internal sealed class PhoneInputProcessor(Action<byte[]> send, Action<double> ex
         InPhoneMode = false;
         _buttons = PhoneMouseButtons.None;
         _keysDown = false;
+        _mediaHeld.Clear();
         Tracker.Leave();
     }
 
@@ -124,5 +157,7 @@ internal sealed class PhoneInputProcessor(Action<byte[]> send, Action<double> ex
             send(ControlMessages.UhidInput(HidReports.KeyboardId, HidReports.Keyboard(0, [])));
             _keysDown = false;
         }
+        foreach (int keycode in _mediaHeld) send(ControlMessages.InjectKeycode(ControlMessages.KeyActionUp, keycode));
+        _mediaHeld.Clear();
     }
 }

@@ -376,9 +376,75 @@ public sealed class DonglePhoneLink : IPhoneLink
         _queue.Writer.TryWrite(new Cmd(CmdKind.Keyboard) { C = modifiers, Keys = packed });
     }
 
+    /// <summary>A media key. Ignored unless Ready with firmware 0.5.0+ (older firmware has no Consumer Control report).</summary>
+    public void SendConsumerKey(ushort usage, bool down)
+    {
+        if (State != PhoneLinkState.Ready || !DongleProtocol.SupportsMediaAndName(LastStatus?.Firmware)) return;
+        _queue.Writer.TryWrite(new Cmd(CmdKind.Consumer) { A = usage, B = down ? 1 : 0 });
+    }
+
+    // ---- dongle name (firmware 0.5.0+) ----
+
+    private readonly object _nameLock = new();
+    private string? _dongleName;
+    private TaskCompletionSource<string?>? _nameWaiter;
+
+    /// <summary>The dongle's full name ("Twinput-3F2A"); null without a dongle or with firmware before 0.5.0.</summary>
+    public string? DongleName { get { lock (_nameLock) return _dongleName; } }
+
+    public event Action<string?>? DongleNameChanged;
+
+    /// <summary>
+    /// Stores a new name suffix in the dongle (empty: back to the default). False without a dongle, with firmware before
+    /// 0.5.0, for an invalid suffix (nothing is sent) or when the dongle does not confirm within 2 s.
+    /// </summary>
+    public async Task<bool> SetDongleNameAsync(string suffix)
+    {
+        suffix ??= "";
+        if (suffix.Length != 0 && !DongleNames.IsValidSuffix(suffix)) return false;
+        var session = _session;
+        if (session == null || !DongleProtocol.SupportsMediaAndName(LastStatus?.Firmware)) return false;
+        var waiter = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_nameLock) _nameWaiter = waiter;
+        session.Post(DongleProtocol.SetName(suffix));
+        string? name;
+        try { name = await waiter.Task.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); }
+        catch (TimeoutException) { Log("dongle name not confirmed"); return false; }
+        finally { lock (_nameLock) if (_nameWaiter == waiter) _nameWaiter = null; }
+        if (name == null) { Log("dongle refused the name"); return false; }
+        ApplyName(name);
+        session.Post(DongleProtocol.StatusCommand);  // read it back
+        return suffix.Length == 0 || name == DongleNames.Prefix + suffix;
+    }
+
+    /// <summary>The dongle's answer to <c>L</c>: the new full name, or null for <c>ERR bad name</c>.</summary>
+    private void ApplyNameReply(string? name)
+    {
+        TaskCompletionSource<string?>? w;
+        lock (_nameLock) { w = _nameWaiter; _nameWaiter = null; }
+        if (w != null) w.TrySetResult(name);
+        else if (name != null) ApplyName(name);
+    }
+
+    /// <summary>Sets <see cref="DongleName"/> (null: unknown) and raises the event when it changed.</summary>
+    private void ApplyName(string? name)
+    {
+        lock (_nameLock)
+        {
+            if (name == _dongleName) return;
+            _dongleName = name;
+        }
+        Log("dongle name: " + (name ?? "(none)"));
+        try { DongleNameChanged?.Invoke(name); } catch (Exception ex) { Log("DongleNameChanged subscriber error: " + ex.Message); }
+    }
+
+    /// <summary>The name from STATUS: only firmware 0.5.0+ reports a settable "Twinput-…" name (0.2.2–0.4.3 say "Twinput").</summary>
+    internal static string? NameFromStatus(DongleStatus s)
+        => DongleProtocol.SupportsMediaAndName(s.Firmware) && DongleNames.SuffixOf(s.Name) is { Length: > 0 } ? s.Name : null;
+
     // ---- worker ----
 
-    private enum CmdKind : byte { Enter, Leave, Mouse, Keyboard, Resize, Reset, SetGain, Barrier }
+    private enum CmdKind : byte { Enter, Leave, Mouse, Keyboard, Resize, Reset, SetGain, Barrier, Consumer }
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, TaskCompletionSource> _barriers = new();
     private int _barrierId;
@@ -424,6 +490,7 @@ public sealed class DonglePhoneLink : IPhoneLink
                                 for (int i = 0; i < 6; i++) keys[i] = (byte)(c.Keys >> (8 * i));
                                 _processor.Keyboard((byte)c.C, keys);
                                 break;
+                            case CmdKind.Consumer: _processor.Consumer((ushort)c.A, c.B != 0); break;
                             case CmdKind.Resize: _processor.Resize(c.A, c.B); break;
                             case CmdKind.Reset: _processor.Reset(); break;
                             case CmdKind.SetGain: _processor.Tracker.Gain = c.Y; break;
@@ -538,6 +605,7 @@ public sealed class DonglePhoneLink : IPhoneLink
         _session = null;
         Port = null;
         RaiseFirmwareIfChanged();
+        ApplyName(null);
         UpdatePairing(_ => PhonePairing.Unsupported);
         ApplyPhoneScreen(null);
         _phoneModel = null;
@@ -605,6 +673,8 @@ public sealed class DonglePhoneLink : IPhoneLink
                     else if (DongleProtocol.ParsePairingEvent(line) is { } pe) _link.ApplyPairingEvent(pe);
                     else if (DongleProtocol.ParseScreenEvent(line) is { } screen) _link.ApplyPhoneScreen(screen);
                     else if (DongleProtocol.ParseModelEvent(line) is { } model) { _link._phoneModel = model; _link.Log("phone app model " + model); }
+                    else if (DongleProtocol.ParseNameEvent(line) is { } name) _link.ApplyNameReply(name);
+                    else if (line.StartsWith("ERR bad name", StringComparison.Ordinal)) { _link.Log("dongle: " + line); _link.ApplyNameReply(null); }
                     else if (line == "OK" || line.StartsWith("ERR nothing to answer", StringComparison.Ordinal)) _link.ApplyAnswerReply(line == "OK");
                     else if (DongleProtocol.ParseBleEvent(line) is { } ble) _link.ApplyBle(ble);
                     else if (line.StartsWith("EVENT ", StringComparison.Ordinal) || line.StartsWith("ERR", StringComparison.Ordinal)) _link.Log("dongle: " + line);
@@ -651,6 +721,7 @@ public sealed class DonglePhoneLink : IPhoneLink
         LastStatus = s;
         _knownPort = _session?.PortName ?? _knownPort;
         RaiseFirmwareIfChanged();
+        ApplyName(NameFromStatus(s));
         ApplyPairingStatus(s);
         ApplyBle(s.Ble);
         if (s.Screen != null || s.Ble != DongleBle.Connected) ApplyPhoneScreen(s.Screen);

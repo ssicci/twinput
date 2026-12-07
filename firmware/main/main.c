@@ -13,10 +13,12 @@
 #include "esp_hidd.h"
 #include "esp_hidd_gatts.h"
 #include "esp_log.h"
+#include "esp_mac.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "nvs.h"
 #include "nvs_flash.h"
 
 #include "twinput.h"
@@ -25,6 +27,7 @@ static const char *TAG = "twinput";
 
 #define REPORT_ID_KEYBOARD 1
 #define REPORT_ID_MOUSE 2
+#define REPORT_ID_CONSUMER 3  // firmware 0.5.0+
 
 static const uint8_t s_report_map[] = {
     // Keyboard, report ID 1
@@ -96,6 +99,21 @@ static const uint8_t s_report_map[] = {
     0x81, 0x06,        //     Input (Data, Var, Rel) - wheel
     0xC0,              //   End Collection
     0xC0,              // End Collection
+
+    // Consumer Control (media keys), report ID 3, firmware 0.5.0+: one 16-bit usage, 0 = nothing pressed.
+    // The common layout of Bluetooth keyboards' media keys; Android and iOS both take it.
+    0x05, 0x0C,        // Usage Page (Consumer)
+    0x09, 0x01,        // Usage (Consumer Control)
+    0xA1, 0x01,        // Collection (Application)
+    0x85, REPORT_ID_CONSUMER,
+    0x15, 0x00,        //   Logical Minimum (0)
+    0x26, 0xFF, 0x03,  //   Logical Maximum (0x3FF)
+    0x19, 0x00,        //   Usage Minimum (0)
+    0x2A, 0xFF, 0x03,  //   Usage Maximum (0x3FF)
+    0x75, 0x10,        //   Report Size (16)
+    0x95, 0x01,        //   Report Count (1)
+    0x81, 0x00,        //   Input (Data, Array, Abs) - usage
+    0xC0,              // End Collection
 };
 
 static esp_hid_raw_report_map_t s_report_maps[] = {
@@ -106,7 +124,7 @@ static esp_hid_device_config_t s_hid_config = {
     .vendor_id = 0x0000,  // no USB-IF ids claimed; only shown in the Device Information service
     .product_id = 0x0000,
     .version = 0x0100,
-    .device_name = "Twinput",  // replaced by the unique name in ble_init
+    .device_name = "Twinput",  // replaced by s_name in ble_init
     .manufacturer_name = "Twinput",
     .serial_number = "0",
     .report_maps = s_report_maps,
@@ -144,19 +162,18 @@ static esp_ble_adv_params_t s_adv_params = {
     .adv_filter_policy = ADV_FILTER_ALLOW_SCAN_ANY_CON_ANY,
 };
 
-// ---- unique name, advertising and pairing window ----
+// ---- name, advertising and pairing window ----
 
-static char s_name[16] = "Twinput";
+// "Twinput-" + suffix (firmware 0.5.0+; 0.2.2-0.4.3 used "Twinput" on every dongle). The suffix is the user's choice
+// stored in NVS, or by default the last 4 hex digits of the Bluetooth address. At most TW_NAME_MAX characters.
+static char s_name[TW_NAME_MAX + 1] = "Twinput";
 
-// HID service UUID 0x1812 in 128-bit form; Bluedroid advertises it as a 16-bit UUID.
-static uint8_t s_hid_uuid128[16] = {
-    0xfb, 0x34, 0x9b, 0x5f, 0x80, 0x00, 0x00, 0x80, 0x00, 0x10, 0x00, 0x00, 0x12, 0x18, 0x00, 0x00,
-};
+#define NVS_NAMESPACE "twinput"     // shared with companion.c
+#define NVS_KEY_NAME_SUFFIX "name_sfx"
 
 static volatile bool s_link_up;    // GATT connection up
 static volatile bool s_encrypted;  // that connection is encrypted (bonded phone or a just-finished pairing)
 
-static volatile bool s_pairing_open;
 static volatile uint8_t s_io_cap = ESP_IO_CAP_IN;  // keyboard entry, see ble_init
 static esp_bd_addr_t s_answer_bda;          // the phone waiting for a passkey or a comparison answer
 static volatile bool s_awaiting_passkey, s_awaiting_compare;
@@ -169,47 +186,164 @@ const char *ble_device_name(void)
     return s_name;
 }
 
+bool ble_name_suffix_valid(const char *suffix)
+{
+    if (!suffix) {
+        return false;
+    }
+    size_t n = strlen(suffix);
+    if (n < 1 || n > TW_NAME_SUFFIX_MAX) {
+        return false;
+    }
+    for (size_t i = 0; i < n; i++) {
+        char c = suffix[i];
+        bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+        if (!ok) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Builds s_name from the suffix stored in NVS, or the default "Twinput-XXXX" (last 4 hex digits of the BT address).
+static void load_name(void)
+{
+    char suffix[TW_NAME_SUFFIX_MAX + 1] = {0};
+    nvs_handle_t h;
+    if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &h) == ESP_OK) {
+        size_t len = sizeof(suffix);
+        if (nvs_get_str(h, NVS_KEY_NAME_SUFFIX, suffix, &len) != ESP_OK || !ble_name_suffix_valid(suffix)) {
+            suffix[0] = '\0';
+        }
+        nvs_close(h);
+    }
+    if (suffix[0] == '\0') {
+        uint8_t mac[6] = {0};
+        esp_read_mac(mac, ESP_MAC_BT);
+        snprintf(suffix, sizeof(suffix), "%02X%02X", mac[4], mac[5]);
+    }
+    snprintf(s_name, sizeof(s_name), "%s%s", TW_NAME_PREFIX, suffix);
+}
+
 // Closed: no "discoverable" flag, so phones do not list the dongle as a new device; bonded phones still reconnect.
-// Open: general discoverable, listed by the phone's Bluetooth settings under its unique name.
-// Advertising data (firmware 0.4.2, an iPhone did not list 0.4.1 while a Galaxy Fold7 did): flags, appearance, name,
-// HID service, TX power. The Peripheral Preferred Connection Interval field (7.5-15 ms) is no longer advertised: it
+// Open: general discoverable, listed by the phone's Bluetooth settings under its name.
+// Advertising data (firmware 0.4.2, an iPhone did not list 0.4.1 while a Galaxy Fold7 did): flags, appearance, HID
+// service, TX power, name. The Peripheral Preferred Connection Interval field (7.5-15 ms) is no longer advertised: it
 // breaks Apple's accessory rules for connection parameters (min >= 15 ms, or 11.25 ms for HID; max >= min + 15 ms).
 // The fast interval is still requested after connecting (request_fast_interval), so Android behaves as before.
-// TX power is advertised as Apple's guidelines recommend; the name is in the scan response too (see config_scan_rsp).
+// TX power is advertised as Apple's guidelines recommend; the full name is in the scan response (see config_scan_rsp).
+// Firmware 0.5.0 builds the data itself (raw): the fixed fields take 14 of the 31 bytes, so a name longer than 15
+// characters goes into the advertisement as a Shortened Local Name (its first 15 characters) and in full only in the
+// scan response. Bluedroid's own builder would truncate the name too, but its field order is not under our control.
+#define ADV_MAX 31
+
+// Appends one AD structure (length, type, data). Returns the new length, or -1 when it does not fit.
+static int ad_put(uint8_t *buf, int pos, uint8_t type, const void *data, int len)
+{
+    if (pos < 0 || len < 0 || pos + 2 + len > ADV_MAX) {
+        return -1;
+    }
+    buf[pos++] = (uint8_t)(len + 1);
+    buf[pos++] = type;
+    memcpy(buf + pos, data, len);
+    return pos + len;
+}
+
+// Advertising TX power in dBm. ESP32-S3 power levels run from -24 dBm (level 0) in 3 dB steps.
+static int8_t adv_tx_power_dbm(void)
+{
+    int level = (int)esp_ble_tx_power_get(ESP_BLE_PWR_TYPE_ADV);
+    if (level < 0) {
+        level = 0;
+    }
+    if (level > 15) {
+        level = 15;
+    }
+    return (int8_t)(level * 3 - 24);
+}
+
 static void config_adv(bool discoverable)
 {
-    esp_ble_adv_data_t adv = {
-        .set_scan_rsp = false,
-        .include_name = true,
-        .include_txpower = true,
-        .min_interval = 0,
-        .max_interval = 0,
-        .appearance = ESP_HID_APPEARANCE_KEYBOARD,
-        .service_uuid_len = sizeof(s_hid_uuid128),
-        .p_service_uuid = s_hid_uuid128,
-        .flag = (discoverable ? ESP_BLE_ADV_FLAG_GEN_DISC : 0) | ESP_BLE_ADV_FLAG_BREDR_NOT_SPT,
-    };
-    esp_err_t err = esp_ble_gap_config_adv_data(&adv);
+    uint8_t adv[ADV_MAX];
+    int n = 0;
+    uint8_t flags = (discoverable ? ESP_BLE_ADV_FLAG_GEN_DISC : 0) | ESP_BLE_ADV_FLAG_BREDR_NOT_SPT;
+    n = ad_put(adv, n, ESP_BLE_AD_TYPE_FLAG, &flags, 1);
+    const uint8_t appearance[2] = {ESP_HID_APPEARANCE_KEYBOARD & 0xFF, (ESP_HID_APPEARANCE_KEYBOARD >> 8) & 0xFF};
+    n = ad_put(adv, n, ESP_BLE_AD_TYPE_APPEARANCE, appearance, sizeof(appearance));
+    const uint8_t hid_uuid[2] = {0x12, 0x18};  // HID service 0x1812, little-endian
+    n = ad_put(adv, n, ESP_BLE_AD_TYPE_16SRV_CMPL, hid_uuid, sizeof(hid_uuid));
+    int8_t tx = adv_tx_power_dbm();
+    n = ad_put(adv, n, ESP_BLE_AD_TYPE_TX_PWR, &tx, 1);
+    if (n < 0) {
+        ESP_LOGE(TAG, "advertising data too long");
+        return;
+    }
+    int name_len = (int)strlen(s_name);
+    int room = ADV_MAX - n - 2;
+    if (name_len <= room) {
+        n = ad_put(adv, n, ESP_BLE_AD_TYPE_NAME_CMPL, s_name, name_len);
+    } else if (room > 0) {
+        n = ad_put(adv, n, ESP_BLE_AD_TYPE_NAME_SHORT, s_name, room);
+    }
+    if (n < 0) {
+        ESP_LOGE(TAG, "advertising data too long");
+        return;
+    }
+    esp_err_t err = esp_ble_gap_config_adv_data_raw(adv, (uint32_t)n);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "config_adv_data failed: %d", err);
+        ESP_LOGE(TAG, "config_adv_data_raw failed: %d", err);
     }
 }
 
-// Scan response: the name again. iOS scans actively and an empty scan response (0.4.1) is one of the differences
-// from the accessories it lists; it does not change what Android shows.
+// Scan response: the full name (up to 22 of 31 bytes). iOS scans actively and an empty scan response (0.4.1) is one
+// of the differences from the accessories it lists; it does not change what Android shows.
 static void config_scan_rsp(void)
 {
-    esp_ble_adv_data_t rsp = {
-        .set_scan_rsp = true,
-        .include_name = true,
-        .include_txpower = false,
-        .appearance = 0,
-        .flag = 0,
-    };
-    esp_err_t err = esp_ble_gap_config_adv_data(&rsp);
+    uint8_t rsp[ADV_MAX];
+    int n = ad_put(rsp, 0, ESP_BLE_AD_TYPE_NAME_CMPL, s_name, (int)strlen(s_name));
+    if (n < 0) {
+        ESP_LOGE(TAG, "scan response too long");
+        return;
+    }
+    esp_err_t err = esp_ble_gap_config_scan_rsp_data_raw(rsp, (uint32_t)n);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "config scan response failed: %d", err);
     }
+}
+
+static volatile bool s_pairing_open;
+
+// The new name goes to the GAP Device Name characteristic, the advertisement and the scan response at once. The
+// controller sends new advertising data from the next advertising event (opening and closing pairing relies on the
+// same), so advertising does not need to stop. A connected phone sees the new name the next time it reads it.
+bool ble_set_name_suffix(const char *suffix)
+{
+    bool clear = suffix == NULL || suffix[0] == '\0';
+    if (!clear && !ble_name_suffix_valid(suffix)) {
+        return false;
+    }
+    nvs_handle_t h;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) {
+        return false;
+    }
+    esp_err_t err = clear ? nvs_erase_key(h, NVS_KEY_NAME_SUFFIX) : nvs_set_str(h, NVS_KEY_NAME_SUFFIX, suffix);
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        err = ESP_OK;  // clearing a suffix that was never set
+    }
+    if (err == ESP_OK) {
+        err = nvs_commit(h);
+    }
+    nvs_close(h);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "storing the name failed: %d", err);
+        return false;
+    }
+    load_name();
+    esp_ble_gap_set_device_name(s_name);
+    config_adv(s_pairing_open);
+    config_scan_rsp();
+    ESP_LOGI(TAG, "name=%s", s_name);
+    return true;
 }
 
 bool ble_pairing_is_open(void)
@@ -452,6 +586,16 @@ bool ble_send_keyboard(const uint8_t report[TW_KB_REPORT_LEN])
     return esp_hidd_dev_input_set(s_hid_dev, 0, REPORT_ID_KEYBOARD, (uint8_t *)report, TW_KB_REPORT_LEN) == ESP_OK;
 }
 
+// Media keys (firmware 0.5.0+): one usage, 0 = released. Sent like keyboard reports.
+bool ble_send_consumer(uint16_t usage)
+{
+    if (s_state != TW_BLE_CONNECTED) {
+        return false;
+    }
+    uint8_t report[TW_CONSUMER_REPORT_LEN] = {(uint8_t)(usage & 0xFF), (uint8_t)(usage >> 8)};
+    return esp_hidd_dev_input_set(s_hid_dev, 0, REPORT_ID_CONSUMER, report, TW_CONSUMER_REPORT_LEN) == ESP_OK;
+}
+
 // Mouse reports bypass esp_hidd_dev_input_set after the first one. That call waits for each notification's
 // confirmation before returning, which lets only one report out every second connection event (measured 66/s at
 // 7.5 ms). Keeping up to MOUSE_IN_FLIGHT notifications queued fills every connection event (up to 133/s).
@@ -500,8 +644,8 @@ bool ble_send_mouse(const uint8_t report[TW_MOUSE_REPORT_LEN])
 static void gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param)
 {
     switch (event) {
-    case ESP_GAP_BLE_ADV_DATA_SET_COMPLETE_EVT:
-    case ESP_GAP_BLE_SCAN_RSP_DATA_SET_COMPLETE_EVT:
+    case ESP_GAP_BLE_ADV_DATA_RAW_SET_COMPLETE_EVT:
+    case ESP_GAP_BLE_SCAN_RSP_DATA_RAW_SET_COMPLETE_EVT:
         break;
     case ESP_GAP_BLE_ADV_START_COMPLETE_EVT:
         if (param->adv_start_cmpl.status == ESP_BT_STATUS_SUCCESS) {
@@ -718,7 +862,8 @@ static void ble_init(void)
     esp_ble_gap_set_security_param(ESP_BLE_SM_SET_INIT_KEY, &init_key, 1);
     esp_ble_gap_set_security_param(ESP_BLE_SM_SET_RSP_KEY, &rsp_key, 1);
 
-    // Every dongle advertises the same name (decided by the user 2026-12-02); apps tell dongles apart by address.
+    // "Twinput-" + the stored suffix or the address's last 4 hex digits (decided by the user 2026-12-07).
+    load_name();
     s_hid_config.device_name = s_name;
     ESP_ERROR_CHECK(esp_ble_gap_set_device_name(s_name));
 

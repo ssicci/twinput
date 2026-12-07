@@ -17,6 +17,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
     private readonly Action<PhoneLinkDiagnosis> _onDiagnosis;
     private readonly Action<PhonePairing> _onPairing;
     private readonly Action<DongleFirmware?> _onFirmware;
+    private readonly Action<string?> _onDongleName;
     private readonly Action _onLanguage;
 
     public SettingsViewModel(ISettingsHost host)
@@ -29,6 +30,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
         Pairing = new PairingPanelVm(_link, on => host.SetEntryBlocked("pairing", on));
         Firmware = new FirmwarePanelVm(_link, busy => { host.SetFirmwareBusy(busy); host.SetEntryBlocked("firmware", busy); }, host.Post,
             () => host.AppUpdateBusy, () => host.Notify("Firmware_WaitAppUpdate", false));
+        DongleName = new DongleNamePanelVm(_link);
         Qr = new QrPanelVm(host.CopyText);
         CustomSize = new CustomSizePanelVm(host);
         Position = new PositionPanelVm(host);
@@ -45,17 +47,20 @@ public sealed class SettingsViewModel : Observable, IDisposable
         _onDiagnosis = _ => host.Post(RefreshAll);
         _onPairing = p => host.Post(() => { Pairing.Apply(p); RefreshAll(); });
         _onFirmware = _ => host.Post(RefreshAll);
+        _onDongleName = _ => host.Post(RefreshAll);   // 이벤트는 어느 스레드에서나 온다
         _onLanguage = () => host.Post(RefreshAll);
         _link.StateChanged += _onState;
         _link.DiagnosisChanged += _onDiagnosis;
         _link.PairingChanged += _onPairing;
         _link.DongleFirmwareChanged += _onFirmware;
+        _link.DongleNameChanged += _onDongleName;
         L.Changed += _onLanguage;
     }
 
     public StatusPanelVm Status { get; }
     public PairingPanelVm Pairing { get; }
     public FirmwarePanelVm Firmware { get; }
+    public DongleNamePanelVm DongleName { get; }
     public QrPanelVm Qr { get; }
     public CustomSizePanelVm CustomSize { get; }
     public PositionPanelVm Position { get; }
@@ -99,6 +104,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
         _link.DiagnosisChanged -= _onDiagnosis;
         _link.PairingChanged -= _onPairing;
         _link.DongleFirmwareChanged -= _onFirmware;
+        _link.DongleNameChanged -= _onDongleName;
         L.Changed -= _onLanguage;
     }
 
@@ -114,6 +120,7 @@ public sealed class SettingsViewModel : Observable, IDisposable
         Card("keep-screen").Visible = UsbOn;
         Card("dongle-firmware").Visible = _link.DongleFirmware != null;
         Card("dongle-none").Visible = _link.DongleFirmware == null;
+        Card("dongle-name").Visible = _link.DongleFirmware != null || _link.DongleName != null;   // 동글이 없으면 숨김 (위의 "동글 없음" 카드가 이유를 말한다)
         Card("forget-pairings").Visible = DongleSupported && _link.Pairing.PairedPhones != 0;
         Card("companion-usb-install").Visible = UsbOn;
         Card("usb-exit-debugging").Visible = UsbOn;
@@ -195,6 +202,11 @@ public sealed class SettingsViewModel : Observable, IDisposable
                     ? L.F("Card_FirmwareVersion_Current", FirmwareMenuModel.For(_link.DongleFirmware) is { Installed: { Length: > 0 } v } ? v : L.T("Firmware_VersionUnknown"))
                     : Firmware.VersionsText),
             new InfoCardVm("dongle-none", "Card_NoDongle", "Card_NoDongle_Desc", () => ""),
+        }),
+        new GroupVm("Group_DongleName", new CardVm[]
+        {
+            new PanelCardVm("dongle-name", "Card_DongleName", null, DongleName,
+                description: () => DongleName.IsEditable ? DongleName.CurrentText : null),
         }),
         new GroupVm("Group_Pairings", new CardVm[]
         {

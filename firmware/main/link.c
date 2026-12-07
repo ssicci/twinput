@@ -21,12 +21,13 @@ static const char *TAG = "link";
 #define TW_LINE_MAX 128
 #define QUEUE_LEN 64
 
-typedef enum { ITEM_KEYBOARD, ITEM_MOUSE } item_type_t;
+typedef enum { ITEM_KEYBOARD, ITEM_MOUSE, ITEM_CONSUMER } item_type_t;
 
 typedef struct {
     item_type_t type;
     union {
         uint8_t kb[TW_KB_REPORT_LEN];
+        uint16_t consumer;  // media key usage, 0 = released
         struct {
             int32_t dx, dy, wheel;
             uint8_t buttons;
@@ -40,12 +41,13 @@ static SemaphoreHandle_t s_queue_lock;
 static SemaphoreHandle_t s_queue_ready;  // counts nothing; just wakes the sender
 static SemaphoreHandle_t s_tx_lock;
 static volatile uint32_t s_sent;  // reports handed to BLE since boot
+static volatile uint16_t s_consumer_held;  // media key usage last sent as pressed, 0 = none
 
 // ---- output ----
 
 static void out_line(const char *fmt, ...)
 {
-    char buf[256];  // STATUS is about 200 characters
+    char buf[384];  // STATUS is about 230 characters with a 20-character name
     va_list ap;
     va_start(ap, fmt);
     int n = vsnprintf(buf, sizeof(buf) - 1, fmt, ap);
@@ -155,6 +157,8 @@ static void sender_task(void *arg)
             }
             if (it.type == ITEM_KEYBOARD) {
                 if (ble_send_keyboard(it.kb)) s_sent++;
+            } else if (it.type == ITEM_CONSUMER) {
+                if (ble_send_consumer(it.consumer)) s_sent++;
             } else {
                 uint8_t r[TW_MOUSE_REPORT_LEN];
                 r[0] = it.m.buttons & 0x1F;
@@ -238,6 +242,34 @@ static void cmd_keyboard(char **tok, int n)
     }
 }
 
+// "C <usage> <1|0>": one media key (Consumer page 0x0C usage, hex) pressed (1) or released (0). Firmware 0.5.0+.
+// The report holds one usage, so a new press replaces a held key; releasing a key that is not the held one does
+// nothing. R, a disconnect and a reconnect release it too.
+static void cmd_consumer(char **tok, int n)
+{
+    long usage, down;
+    if (n != 3 || !parse_long(tok[1], 16, 1, 0x3FF, &usage) || !parse_long(tok[2], 10, 0, 1, &down)) {
+        out_line("ERR bad C");
+        return;
+    }
+    if (ble_state() != TW_BLE_CONNECTED) {
+        return;
+    }
+    item_t it = {.type = ITEM_CONSUMER};
+    if (down) {
+        s_consumer_held = (uint16_t)usage;
+        it.consumer = (uint16_t)usage;
+    } else if (s_consumer_held == (uint16_t)usage) {
+        s_consumer_held = 0;
+        it.consumer = 0;
+    } else {
+        return;
+    }
+    if (!queue_push(&it)) {
+        out_line("ERR queue full");
+    }
+}
+
 static void cmd_release(void)
 {
     if (ble_state() != TW_BLE_CONNECTED) {
@@ -247,6 +279,23 @@ static void cmd_release(void)
     item_t m = {.type = ITEM_MOUSE};
     queue_push(&kb);
     queue_push(&m);  // always a separate report so held buttons are released
+    if (s_consumer_held != 0) {
+        s_consumer_held = 0;
+        item_t c = {.type = ITEM_CONSUMER};
+        queue_push(&c);
+    }
+}
+
+// "L <suffix>": stores the name suffix ("Twinput-<suffix>") and applies it; "L" alone returns to the default name.
+// Firmware 0.5.0+. Replies "EVENT name=<full name>" then "OK", or "ERR bad name".
+static void cmd_name(char **tok, int n)
+{
+    if (n > 2 || !ble_set_name_suffix(n == 2 ? tok[1] : NULL)) {
+        out_line("ERR bad name");
+        return;
+    }
+    link_event("name=%s", ble_device_name());
+    out_line("OK");
 }
 
 static void handle_line(char *line)
@@ -262,6 +311,10 @@ static void handle_line(char *line)
         cmd_keyboard(tok, n);
     } else if (strcmp(tok[0], "R") == 0 && n == 1) {
         cmd_release();
+    } else if (strcmp(tok[0], "C") == 0) {
+        cmd_consumer(tok, n);
+    } else if (strcmp(tok[0], "L") == 0) {
+        cmd_name(tok, n);
     } else if (strcmp(tok[0], "S") == 0 && n == 1) {
         int iv = g_conn_interval * 125;  // 1.25 ms units → 0.01 ms
         char screen[48];
@@ -357,6 +410,7 @@ void link_on_ble_state(tw_ble_state_t s)
 {
     if (s != TW_BLE_CONNECTED) {
         queue_clear();
+        s_consumer_held = 0;  // the phone releases everything when the link drops
     }
     out_line("EVENT ble=%s", ble_state_name(s));
 }

@@ -32,10 +32,39 @@ internal sealed class DongleInputProcessor(Action<string> send, Action<double> e
     public void Leave()
     {
         if (!InPhoneMode) return;
-        send(DongleProtocol.ReleaseCommand);
+        ReleaseAll();
         InPhoneMode = false;
         _buttons = PhoneMouseButtons.None;
         Tracker.Leave();
+    }
+
+    // Media keys pressed in phone mode and not released yet (in press order).
+    private readonly List<ushort> _consumerHeld = [];
+
+    /// <summary>
+    /// One media key (firmware 0.5.0+; the caller checks). Only in phone mode; a release is sent only for a key whose
+    /// press was sent, so a key pressed before entering phone mode is not released on the phone.
+    /// </summary>
+    public void Consumer(ushort usage, bool down)
+    {
+        if (!InPhoneMode || usage == 0) return;
+        if (down)
+        {
+            if (!_consumerHeld.Contains(usage)) _consumerHeld.Add(usage);
+            send(DongleProtocol.ConsumerKey(usage, true));
+        }
+        else if (_consumerHeld.Remove(usage))
+        {
+            send(DongleProtocol.ConsumerKey(usage, false));
+        }
+    }
+
+    /// <summary>Held media keys are released one by one (older firmware's R does not know them), then R.</summary>
+    private void ReleaseAll()
+    {
+        foreach (var usage in _consumerHeld) send(DongleProtocol.ConsumerKey(usage, false));
+        _consumerHeld.Clear();
+        send(DongleProtocol.ReleaseCommand);
     }
 
     public void Mouse(int dx, int dy, PhoneMouseButtons buttons, int wheel)
@@ -44,7 +73,7 @@ internal sealed class DongleInputProcessor(Action<string> send, Action<double> e
         bool held = buttons != PhoneMouseButtons.None;
         if (Tracker.Move(dx, dy, held, out double exitRatio))
         {
-            send(DongleProtocol.ReleaseCommand);
+            ReleaseAll();
             InPhoneMode = false;
             _buttons = PhoneMouseButtons.None;
             exitRequested(exitRatio);
@@ -72,6 +101,7 @@ internal sealed class DongleInputProcessor(Action<string> send, Action<double> e
     {
         InPhoneMode = false;
         _buttons = PhoneMouseButtons.None;
+        _consumerHeld.Clear();
         Tracker.Leave();
     }
 

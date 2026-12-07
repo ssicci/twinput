@@ -186,6 +186,8 @@ public sealed class ModeController
     /// <summary>키 입력 한 건. vkCode 는 키 식별(눌림/뗌 짝 맞추기)에, 스캔코드는 HID 변환에 쓴다.</summary>
     public bool OnKey(int vkCode, int scanCode, bool extended, bool down)
     {
+        if (MediaUsage(vkCode) is { } media) return OnMediaKey(vkCode, media, down);
+
         byte usage = HidKeyMap.Resolve(vkCode, scanCode, extended);
         _physicalKeys.Set(usage, down);
 
@@ -214,6 +216,46 @@ public sealed class ModeController
         }
         if (_phoneDownVks.Remove(vkCode)) return true;   // 폰 모드에서 눌린 키의 뗌은 Windows 가 모른다
         _windowsDownVks.Remove(vkCode);
+        return false;
+    }
+
+    /// <summary>미디어 키의 가상 키 코드를 HID Consumer usage 로. 미디어 키가 아니면 null.</summary>
+    public static ushort? MediaUsage(int vk) => vk switch
+    {
+        0xAD => ConsumerUsage.Mute,
+        0xAE => ConsumerUsage.VolumeDown,
+        0xAF => ConsumerUsage.VolumeUp,
+        0xB0 => ConsumerUsage.NextTrack,
+        0xB1 => ConsumerUsage.PreviousTrack,
+        0xB2 => ConsumerUsage.Stop,
+        0xB3 => ConsumerUsage.PlayPause,
+        _ => null,
+    };
+
+    public static bool IsMediaVk(int vk) => MediaUsage(vk) != null;
+
+    /// <summary>
+    /// 미디어 키. 폰 모드에서는 삼키고 폰으로 보낸다. 눌림/뗌 짝은 일반 키와 같은 방식으로 맞춘다
+    /// (뗌은 눌림이 있던 쪽으로 간다). 키보드 리포트에는 넣지 않는다.
+    /// </summary>
+    private bool OnMediaKey(int vk, ushort usage, bool down)
+    {
+        if (Mode == InputMode.Phone)
+        {
+            if (!down && _windowsDownVks.Remove(vk)) return false;   // 노트북 모드에서 눌린 키의 뗌은 Windows 로
+            if (down && _windowsDownVks.Contains(vk)) return true;   // 노트북 모드에서 누른 채의 반복 입력: 폰에서 눌린 채로 남지 않게 삼키기만
+            if (down) _phoneDownVks.Add(vk); else _phoneDownVks.Remove(vk);
+            _link.SendConsumerKey(usage, down);
+            return true;
+        }
+
+        if (down)
+        {
+            _windowsDownVks.Add(vk);
+            return false;
+        }
+        if (_phoneDownVks.Remove(vk)) return true;   // 폰 모드에서 눌린 키의 뗌은 Windows 가 모른다 (링크의 Leave 가 이미 뗐다)
+        _windowsDownVks.Remove(vk);
         return false;
     }
 

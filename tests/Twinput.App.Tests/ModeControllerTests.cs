@@ -17,6 +17,7 @@ internal sealed class StubLink : IPhoneLink
     public void Leave() => Calls.Add("Leave");
     public void SendMouse(int dx, int dy, PhoneMouseButtons b, int w) => Calls.Add($"Mouse {dx},{dy},{b},{w}");
     public void SendKeyboard(byte m, ReadOnlySpan<byte> k) => Calls.Add($"Key {m:X2},{string.Join(' ', k.ToArray().Select(x => x.ToString("X2")))}");
+    public void SendConsumerKey(ushort usage, bool down) => Calls.Add($"Consumer {usage:X2},{(down ? "down" : "up")}");
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 
