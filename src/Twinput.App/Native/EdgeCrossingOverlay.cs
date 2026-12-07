@@ -101,11 +101,25 @@ internal sealed class EdgeCrossingOverlay : Form
             PointF edge, inner;
             if (o.Dx != 0) { edge = new(o.Dx > 0 ? _w : 0, 0); inner = new(o.Dx > 0 ? 0 : _w, 0); }
             else { edge = new(0, o.Dy > 0 ? _h : 0); inner = new(0, o.Dy > 0 ? 0 : _h); }
+            // 경계 쪽 절반은 거의 불투명한 강조색 띠, 그 안쪽은 빠르게 사라지는 빛
             using (var glow = new LinearGradientBrush(edge, inner, Color.FromArgb(255, accent), Color.FromArgb(0, accent)))
+            {
+                glow.InterpolationColors = new ColorBlend
+                {
+                    Colors = new[] { Color.FromArgb(255, accent), Color.FromArgb(235, accent), Color.FromArgb(90, accent), Color.FromArgb(0, accent) },
+                    Positions = new[] { 0f, 0.45f, 0.75f, 1f },
+                };
                 g.FillRectangle(glow, 0, 0, _w, _h);
+            }
+            // 밝은 배경에서도 보이도록 흰 점 밑에 옅은 그림자를 깐다
+            using var shadow = new SolidBrush(Color.FromArgb(110, 0, 0, 0));
             using var white = new SolidBrush(Color.White);
-            float rad = (float)(1.3 * scale);
-            foreach (var c in EdgeCrossing.ChevronCenters(slot, scale))
+            float rad = (float)(EdgeCrossing.DotRadius * scale), shadowRad = rad + (float)(0.9 * scale);
+            var centers = EdgeCrossing.ChevronCenters(slot, scale);
+            foreach (var c in centers)
+                foreach (var d in EdgeCrossing.ChevronDots(c, dir, scale))
+                    g.FillEllipse(shadow, d.X - shadowRad, d.Y - shadowRad, shadowRad * 2, shadowRad * 2);
+            foreach (var c in centers)
                 foreach (var d in EdgeCrossing.ChevronDots(c, dir, scale))
                     g.FillEllipse(white, d.X - rad, d.Y - rad, rad * 2, rad * 2);
         }

@@ -54,9 +54,9 @@ public class EdgeCrossingTests
     [Fact]
     public void ThicknessScalesWithDpi()
     {
-        Assert.Equal(16, EdgeCrossing.Thickness(1.0));
-        Assert.Equal(24, EdgeCrossing.Thickness(1.5));
-        Assert.Equal(32, EdgeCrossing.Thickness(2.0));
+        Assert.Equal(28, EdgeCrossing.Thickness(1.0));
+        Assert.Equal(42, EdgeCrossing.Thickness(1.5));
+        Assert.Equal(56, EdgeCrossing.Thickness(2.0));
     }
 
     [Theory]
@@ -85,9 +85,9 @@ public class EdgeCrossingTests
     {
         var s = Slot(PhoneSide.Right);   // 길이 700
         var cs = EdgeCrossing.ChevronCenters(s, 1.0);
-        Assert.Equal(12, cs.Count);   // 700 / 56
-        Assert.All(cs, c => { Assert.InRange(c.Y, 0, 700); Assert.Equal(8f, c.X); });
-        Assert.Equal(56f, cs[1].Y - cs[0].Y, 3);
+        Assert.Equal(10, cs.Count);   // 700 / 64
+        Assert.All(cs, c => { Assert.InRange(c.Y, 0, 700); Assert.Equal(14f, c.X); });
+        Assert.Equal(64f, cs[1].Y - cs[0].Y, 3);
     }
 
     [Fact]
@@ -97,7 +97,9 @@ public class EdgeCrossingTests
         Assert.Equal(EdgeCrossing.PeakOpacity, EdgeCrossing.Alpha(0.25), 6);
         Assert.Equal(0, EdgeCrossing.Alpha(0.5), 6);
         Assert.Equal(0, EdgeCrossing.Alpha(0.7), 6);
-        Assert.True(EdgeCrossing.Alpha(0.1) < EdgeCrossing.Alpha(0.25));
+        Assert.True(EdgeCrossing.Alpha(0.04) < EdgeCrossing.Alpha(0.25));   // 빠르게 밝아지고
+        Assert.Equal(EdgeCrossing.PeakOpacity, EdgeCrossing.Alpha(0.1), 6);  // 최대 밝기를 유지하다
+        Assert.True(EdgeCrossing.Alpha(0.4) < EdgeCrossing.PeakOpacity);     // 사라진다
     }
 
     [Fact]

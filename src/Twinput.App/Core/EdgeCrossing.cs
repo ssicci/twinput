@@ -8,11 +8,15 @@ public static class EdgeCrossing
     /// <summary>한 번의 "숨쉬기" 길이.</summary>
     public const double DurationSeconds = 0.5;
     /// <summary>가장 진한 순간의 불투명도.</summary>
-    public const double PeakOpacity = 0.85;
+    public const double PeakOpacity = 1.0;
+    /// <summary>빠르게 밝아지는 시간과, 최대 밝기를 유지하다 사라지기 시작하는 시점 (초).</summary>
+    public const double RiseSeconds = 0.08, FallStartSeconds = 0.28;
     /// <summary>100% 배율에서 창 두께 (px).</summary>
-    public const int BaseThickness = 16;
+    public const int BaseThickness = 28;
     /// <summary>100% 배율에서 화살표 간격 (px).</summary>
-    public const int BaseSpacing = 56;
+    public const int BaseSpacing = 64;
+    /// <summary>100% 배율에서 화살표 점 간격과 점 반지름 (px).</summary>
+    public const double DotStep = 4.5, DotRadius = 2.3;
 
     /// <summary>경계 밖(폰 쪽)을 향하는 단위 방향.</summary>
     public static (int Dx, int Dy) Outward(PhoneSide side) => side switch
@@ -68,7 +72,7 @@ public static class EdgeCrossing
     /// <summary>점 5개로 그리는 "›" 모양. 끝점(tip)이 가장 앞(방향 쪽)에 있다.</summary>
     public static IReadOnlyList<(float X, float Y)> ChevronDots((float X, float Y) center, (int Dx, int Dy) dir, double scale)
     {
-        float step = (float)(2.5 * scale);
+        float step = (float)(DotStep * scale);
         float px = -dir.Dy, py = dir.Dx;   // 방향에 수직
         var dots = new List<(float, float)>();
         for (int k = 2; k >= -2; k--)
@@ -80,10 +84,17 @@ public static class EdgeCrossing
         return dots;
     }
 
-    /// <summary>경과 시간(초)에서 불투명도 0~<see cref="PeakOpacity"/>. 범위 밖이면 0.</summary>
+    /// <summary>
+    /// 경과 시간(초)에서 불투명도 0~<see cref="PeakOpacity"/>. 범위 밖이면 0.
+    /// 짧은 시간 안에 잘 보이도록 빠르게 밝아져 최대 밝기를 잠시 유지한 뒤 부드럽게 사라진다.
+    /// </summary>
     public static double Alpha(double seconds)
     {
         if (seconds <= 0 || seconds >= DurationSeconds) return 0;
-        return PeakOpacity * Math.Sin(Math.PI * seconds / DurationSeconds);
+        if (seconds < RiseSeconds) return PeakOpacity * Smooth(seconds / RiseSeconds);
+        if (seconds <= FallStartSeconds) return PeakOpacity;
+        return PeakOpacity * Smooth((DurationSeconds - seconds) / (DurationSeconds - FallStartSeconds));
     }
+
+    private static double Smooth(double x) => x * x * (3 - 2 * x);
 }
