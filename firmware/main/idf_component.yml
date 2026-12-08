@@ -1,2 +1,5 @@
 dependencies:
-  espressif/led_strip: "^3.0.0"
+  espressif/led_strip:
+    version: "^3.0.0"
+    rules:
+      - if: "target in [esp32s3, esp32c3]"  # WS2812 status LED: S3-Zero GPIO21, C3-Zero GPIO10

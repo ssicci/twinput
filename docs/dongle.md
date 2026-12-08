@@ -6,7 +6,18 @@ The phone bonds with the dongle, not with the PC, so the dongle can move between
 
 ## Firmware
 
-Source: `firmware/` (ESP-IDF project, target `esp32s3`).
+Source: `firmware/` (ESP-IDF project). One source tree builds for two boards (firmware 0.6.0+):
+
+| Board | Target | Status display | Notes |
+|---|---|---|---|
+| Waveshare ESP32-S3-Zero | `esp32s3` | WS2812 RGB LED, GPIO21 (`main/led.c`) | The reference board |
+| ESP32-C3 with a 0.42" OLED | `esp32c3` | 72 × 40 SSD1306-compatible OLED, I2C 0x3C, SDA GPIO5, SCL GPIO6 (`main/oled.c`) | A cheaper board (ESP32-C3 rev 0.4, 4 MB embedded flash). Same USB id, so the app finds it unchanged |
+| ESP32-C3-Zero (Waveshare design, e.g. TENSTAR) | `esp32c3` | WS2812 RGB LED, GPIO10 (`main/led.c`), same colours as the S3 board | The other LED on the board is the power LED |
+| ESP32-C3 SuperMini and similar | `esp32c3` | Plain LED on GPIO8, active low (`main/oled.c`): blink patterns, below | Not tested on a real board yet |
+
+All C3 boards run the same image: at boot it probes the OLED at 0x3C and uses it when it answers (`EVENT display=oled`). Otherwise it drives both LEDs, since the board cannot be told apart and a pin with nothing on it does nothing (`EVENT display=led`). GPIO8 patterns: short blink every 2 s = waiting, fast blink = pairing open, double blink = type the code on the PC, dim steady = connected, on / very fast blink for 2 s = paired / failed.
+
+Both chips have Bluetooth LE 5 (no Classic) and the same built-in USB Serial/JTAG controller, so the protocol, pairing, companion service and report rate are the same: a Galaxy Z Fold7 pairs with keyboard passkey entry on both, gets a 7.5 ms connection interval, and 1 kHz input reaches the radio at about 590–680 reports/s on the C3 (650–720 on the S3). STATUS reports the chip (`chip=`), so the PC can choose the matching image for a firmware update.
 
 | Item | Value |
 |---|---|
@@ -19,7 +30,7 @@ Source: `firmware/` (ESP-IDF project, target `esp32s3`).
 | Advertising | Connectable, every 20–30 ms (Apple recommends 20 ms). Advertising data (built byte by byte since 0.5.0): flags (general discoverable only while pairing is open), appearance, HID service UUID, TX power, then the name. These take 14 of the 31 bytes, so a name up to 15 characters (suffix up to 7) is advertised in full; a longer one is advertised as a Shortened Local Name (its first 15 characters). Scan response: the full name (at most 22 bytes), which iOS and Android read when they scan actively. Firmware 0.4.2 removed the Peripheral Preferred Connection Interval field (7.5–15 ms, against Apple's connection-parameter rules) and added the scan response and TX power, after an iPhone did not list a dongle with an open pairing window that a Galaxy Z Fold7 listed (0.4.1). Whether that fixes the iPhone is still to be confirmed on the iPhone |
 | Connection interval | The dongle asks for 7.5–10 ms on connect and again after encryption (Galaxy Z Fold7 grants 7.5 ms) |
 | Bonds | Stored in the dongle's NVS; survive power cycles and firmware updates that do not erase NVS |
-| USB | The ESP32-S3's built-in USB Serial/JTAG controller (VID `303A`, PID `1001`), a CDC-ACM serial port. No driver is needed on Windows 10/11 |
+| USB | The chip's built-in USB Serial/JTAG controller (ESP32-S3 and ESP32-C3 alike) (VID `303A`, PID `1001`), a CDC-ACM serial port. No driver is needed on Windows 10/11 |
 
 Using the built-in USB Serial/JTAG controller (instead of a TinyUSB CDC device) keeps the same port usable by `esptool` for flashing, so Twinput can update the firmware without the user pressing the BOOT button. Firmware logs go to UART0 (GPIO43/44), never to the USB port.
 
@@ -37,16 +48,33 @@ The board's WS2812 RGB LED (GPIO21, GRB order) shows the dongle's state (firmwar
 
 The LED uses Espressif's `led_strip` component (pinned in `firmware/dependencies.lock`); the dongle works on if the LED cannot start.
 
+### Status OLED (ESP32-C3 board)
+
+The C3 board shows the same states as text, refreshed only when they change; contrast is kept low because the panel is on all day. The panel uses columns 28–99 of the controller's 128 and 40 rows (multiplex 0x27). The dongle works on if the display does not answer (`EVENT display=none` at boot; `EVENT display=oled` when it does).
+
+| Line | Content |
+|---|---|
+| 1 | The advertised name, e.g. `Twinput-2852` |
+| 3–4 | `Waiting` / `for phone`, `Pairing` / `57s left`, `Type code` / `on the PC`, `Connected`, or `Paired!` / `Failed` for 2 s |
+| 5 | `fw <version>` |
+
 ### Build and flash
+
+Each chip builds in its own folder; the S3 keeps the default `build/` (as CI builds it):
 
 ```powershell
 # ESP-IDF environment (path of your ESP-IDF install)
 . $env:IDF_PATH\export.ps1
 cd firmware
-idf.py set-target esp32s3   # first time only
+idf.py set-target esp32s3                     # S3, first time only
 idf.py build
-idf.py -p COM5 flash        # COM port of the dongle
+idf.py -p COM5 flash                          # COM port of the dongle
+
+idf.py -B build-c3 -D SDKCONFIG=build-c3/sdkconfig set-target esp32c3   # C3, first time only
+idf.py -B build-c3 -D SDKCONFIG=build-c3/sdkconfig -p COM6 build flash
 ```
+
+`sdkconfig.defaults` holds no target. Component versions (`led_strip` for the WS2812 LED) are pinned per chip: `dependencies.lock` (S3) and `dependencies.lock.esp32c3` (C3), selected in the top-level `CMakeLists.txt`. A new board should be erased once (`idf.py erase-flash`) to remove its factory demo and NVS.
 
 The ESP-IDF toolchain fails when the source path contains non-ASCII characters, even through a junction (CMake resolves it). Copy `firmware/` to an ASCII path first (for example `robocopy firmware C:\esp\tw-src /MIR /XD build`) and build there.
 
@@ -83,6 +111,8 @@ dotnet run --project tools/Twinput.DongleFlash -- --port COM7 --image Twinput-Do
 Measured with the CI image of firmware 0.4.1 (845 KB, about 465 KB compressed): updating a paired dongle through the app's path took 9.5 s from the reset to the restart, the Galaxy Z Fold7 reconnected about a second later with its pairing kept (`bonds=1`, `auth=ok`), and the companion app reported its screen again. Two blank ESP32-S3-Zero boards flashed with `--erase-all` came up with `fw=0.4.1 name=Twinput bonds=0` (0.5.0+: `name=Twinput-XXXX`).
 
 It first asks the board for `STATUS`: a Twinput dongle with paired phones (`bonds` ≥ 1) is refused unless `--force` is given, so nobody's working dongle is wiped by mistake. `--erase-all` erases the whole flash first (pairings included), as a new board should be. After writing it waits for the board to restart and prints its `STATUS` (expect `bonds=0`, and `name=Twinput-XXXX` from 0.5.0; `--erase-all` also erases a stored name).
+
+**ESP32-C3 dongles (not supported yet).** The updater accepts only an ESP32-S3 (step 3), and CI builds only the S3 image, so the app refuses a C3 dongle instead of writing the wrong image. Supporting it needs: CI building `esp32c3` as well (its own merged image name), the app choosing the image by STATUS `chip=`, and the ROM loader handling the C3 (its chip-detect value and watchdog registers differ from the S3's). Until then C3 dongles are flashed with ESP-IDF or esptool.
 
 ### Report map
 
@@ -145,6 +175,7 @@ The host should ignore any line it does not recognise: the ESP32-S3 boot ROM pri
 | `N <6 digits>` | Keyboard entry: the passkey the phone shows, typed by the user on the PC. Only after `EVENT pairing=enter` | `OK`, or `ERR nothing to answer` |
 | `N yes` / `N no` | Numeric comparison answer (only with `I 1`, after `EVENT pairing=compare`) | `OK`, or `ERR nothing to answer` |
 | `I <0-4>` | Diagnostic: IO capability for new pairings (0 DisplayOnly, 1 DisplayYesNo, 2 KeyboardOnly = default, 3 NoInputNoOutput, 4 KeyboardDisplay). Not stored; back to 2 at boot | `OK`, `EVENT iocap=<n>` |
+| `O <hex bytes>` | Diagnostic (C3 board): raw display controller commands, 1–7 bytes, e.g. `O A5` lights every pixel. Used to tell a broken panel from a wrong setup | `OK`, or `ERR display` |
 | `B` | Forget all bonds (the phone must pair again; it must also be removed in the phone's Bluetooth settings) | `OK` |
 | `C <usage> <1\|0>` | Media key, firmware 0.5.0+: `usage` is a **hex** Consumer page usage (`1`–`3FF`, e.g. `E9` volume up), `1` pressed, `0` released. The report holds one usage, so a new press replaces a held key and releasing a key that is not the held one does nothing. `R`, a disconnect and a reconnect also release it. Older firmware answers `ERR unknown command` | none |
 | `L <suffix>` / `L` | Dongle name, firmware 0.5.0+: stores the suffix (name rules above) and applies `Twinput-<suffix>` at once (GAP name, advertisement, scan response; advertising goes on, the controller uses the new data from its next advertising event). `L` alone clears it, back to the default name. A connected phone may show the old name until it reads the name again | `EVENT name=<full name>` then `OK`, or `ERR bad name` |
@@ -155,7 +186,7 @@ The host should ignore any line it does not recognise: the ESP32-S3 boot ROM pri
 
 | Line | Meaning |
 |---|---|
-| `STATUS proto=1 fw=<version> ble=<state> bonds=<n> queue=<n> name=<name> pairing=<open\|closed> left=<s> uptime=<s> reset=<n> disc=<n> auth=<n> interval=<ms> sent=<n>` | Reply to `S`. `ble` is `off`, `advertising` or `connected`. `bonds`: number of bonded phones (0 while the Bluetooth stack is still starting). `name`, `pairing`, `left` (seconds until pairing closes): firmware 0.2.0+; `name` is the full advertised name, from 0.5.0 `Twinput-<suffix>` (hosts treat it as the settable dongle name only from fw 0.5.0, since 0.2.2–0.4.3 report `Twinput`); a host treats a STATUS without `pairing=` as firmware without pairing control. `queue`: reports waiting to be sent over BLE. Diagnostics: `uptime` in seconds since boot, `reset` = ESP-IDF `esp_reset_reason()`, `disc` = last BLE disconnect reason (HCI code, −1 = none), `auth` = last pairing/encryption result (0 = success, else SMP failure reason, −1 = none), `interval` = current BLE connection interval in ms (0.00 when not connected), `sent` = reports handed to BLE since boot, `ids` = bonds that hold the phone's identity key (IRK; firmware 0.4.3+). More `key=value` fields may be added; hosts must ignore unknown ones |
+| `STATUS proto=1 fw=<version> chip=<esp32s3\|esp32c3> ble=<state> bonds=<n> queue=<n> name=<name> pairing=<open\|closed> left=<s> uptime=<s> reset=<n> disc=<n> auth=<n> interval=<ms> sent=<n>` | Reply to `S`. `chip` (firmware 0.6.0+): the board's chip, for choosing a firmware image. `ble` is `off`, `advertising` or `connected`. `bonds`: number of bonded phones (0 while the Bluetooth stack is still starting). `name`, `pairing`, `left` (seconds until pairing closes): firmware 0.2.0+; `name` is the full advertised name, from 0.5.0 `Twinput-<suffix>` (hosts treat it as the settable dongle name only from fw 0.5.0, since 0.2.2–0.4.3 report `Twinput`); a host treats a STATUS without `pairing=` as firmware without pairing control. `queue`: reports waiting to be sent over BLE. Diagnostics: `uptime` in seconds since boot, `reset` = ESP-IDF `esp_reset_reason()`, `disc` = last BLE disconnect reason (HCI code, −1 = none), `auth` = last pairing/encryption result (0 = success, else SMP failure reason, −1 = none), `interval` = current BLE connection interval in ms (0.00 when not connected), `sent` = reports handed to BLE since boot, `ids` = bonds that hold the phone's identity key (IRK; firmware 0.4.3+). More `key=value` fields may be added; hosts must ignore unknown ones |
 | `EVENT ble=<state>` | Sent unsolicited whenever the BLE state changes |
 | `EVENT pairing=open seconds=<n>` / `EVENT pairing=closed` | Pairing window opened / closed (by `P`, by time, or after one pairing) |
 | `EVENT pairing=enter` | A new phone started pairing and shows a passkey: ask the user to type it on the PC and send `N <digits>` |

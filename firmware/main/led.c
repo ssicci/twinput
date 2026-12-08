@@ -1,4 +1,5 @@
-// Status LED: the Waveshare ESP32-S3-Zero's WS2812 RGB LED on GPIO21.
+// Status LED on a WS2812 RGB LED: the ESP32-S3-Zero's on GPIO21, the ESP32-C3-Zero's on GPIO10 (C3 boards
+// without the OLED; oled.c starts it with led_rgb_start).
 //
 //   amber, slow blink     waiting for the paired phone (advertising, or Bluetooth off)
 //   blue, fast blink      pairing window open
@@ -16,7 +17,6 @@
 
 static const char *TAG = "led";
 
-#define LED_GPIO 21
 #define TICK_MS 50
 
 typedef struct {
@@ -36,7 +36,7 @@ static led_strip_handle_t s_strip;
 static volatile int64_t s_flash_until_us;
 static volatile rgb_t s_flash_color;
 
-void led_flash_result(bool ok)
+void led_rgb_flash(bool ok)
 {
     s_flash_color = ok ? GREEN : RED;
     s_flash_until_us = esp_timer_get_time() + 2000000;
@@ -79,10 +79,10 @@ static void led_task(void *arg)
     }
 }
 
-void led_start(void)
+bool led_rgb_start(int gpio)
 {
     led_strip_config_t strip_config = {
-        .strip_gpio_num = LED_GPIO,
+        .strip_gpio_num = gpio,
         .max_leds = 1,
         .led_model = LED_MODEL_WS2812,
         .color_component_format = LED_STRIP_COLOR_COMPONENT_FMT_GRB,  // checked on the board: RGB showed red for green
@@ -93,8 +93,27 @@ void led_start(void)
     esp_err_t err = led_strip_new_rmt_device(&strip_config, &rmt_config, &s_strip);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "LED init failed: %d", err);  // the dongle works without it
-        return;
+        return false;
     }
     led_strip_clear(s_strip);
     xTaskCreate(led_task, "tw_led", 3072, NULL, 2, NULL);
+    return true;
 }
+
+#if CONFIG_IDF_TARGET_ESP32S3
+// The S3 board: only the RGB LED. (C3 boards: oled.c provides these.)
+void led_flash_result(bool ok)
+{
+    led_rgb_flash(ok);
+}
+
+bool display_raw(const uint8_t *c, size_t n)
+{
+    return false;  // no display
+}
+
+void led_start(void)
+{
+    led_rgb_start(21);
+}
+#endif

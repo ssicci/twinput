@@ -15,6 +15,6 @@ dependencies:
     version: 5.5.6
 direct_dependencies:
 - espressif/led_strip
-manifest_hash: cdcc77aff1f56b906c61e51c8f438577513c8d92aa9dfd7bf655f126d2b2d320
+manifest_hash: 5023c91e74e586506eea41dcd5c159d3aad40a7af4e00172b44489b2ba31c226
 target: esp32s3
 version: 2.0.0

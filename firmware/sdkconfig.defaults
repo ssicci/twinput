@@ -1,4 +1,4 @@
-CONFIG_IDF_TARGET="esp32s3"
+# The target comes from idf.py set-target (esp32s3 or esp32c3), not from here.
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
 

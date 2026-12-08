@@ -459,10 +459,6 @@ static bool bond_lookup(const uint8_t *bda, int *irks)
     return found;
 }
 
-static bool is_bonded(const uint8_t *bda)
-{
-    return bond_lookup(bda, NULL);
-}
 
 int ble_bond_irk_count(void)
 {

@@ -6,8 +6,16 @@
 #include <stdint.h>
 
 #include "esp_gatts_api.h"
+#include "sdkconfig.h"
 
-#define TW_FW_VERSION "0.5.0"
+#define TW_FW_VERSION "0.6.0"
+
+// The chip, reported in STATUS (chip=) so the PC can pick the matching firmware image for updates.
+#if CONFIG_IDF_TARGET_ESP32C3
+#define TW_CHIP "esp32c3"
+#else
+#define TW_CHIP "esp32s3"
+#endif
 #define TW_PROTO_VERSION 1
 
 typedef enum {
@@ -72,6 +80,10 @@ int companion_status(char *buf, size_t size);
 // Status LED (led.c)
 void led_start(void);
 void led_flash_result(bool ok);
+bool display_raw(const uint8_t *c, size_t n);
+// WS2812 status LED (led.c), shared by the S3 board and the ESP32-C3-Zero.
+bool led_rgb_start(int gpio);
+void led_rgb_flash(bool ok);
 void link_on_ble_state(tw_ble_state_t s);
 // Prints an unsolicited "EVENT <text>" line (diagnostics).
 void link_event(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
