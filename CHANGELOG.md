@@ -3,6 +3,20 @@
 Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `---` line and the Korean notes. `## [Unreleased]` collects the changes for the next release; `scripts/release.ps1 X.Y.Z` renames it to the new version and date. The app's update window (current language only) and the GitHub release notes show the entry as written (the app UI is available in Korean and English).
 버전마다 `## [X.Y.Z] - 날짜` 항목을 두고, 영문 설명 다음에 `---` 줄과 한글 설명을 씁니다. `## [Unreleased]`에는 다음 릴리스의 변경 내용을 모아 두고, `scripts/release.ps1 X.Y.Z`가 이를 새 버전과 날짜로 바꿉니다. 업데이트 창에는 현재 언어 부분만, GitHub 릴리스 노트에는 이 내용이 그대로 나옵니다.
 
+## [0.17.0] - 2026-12-09
+
+This release carries dongle firmware 0.6.0. For an ESP32-S3-Zero dongle the only change is that it now reports its chip type, so updating is optional.
+
+### Added
+- **Cheaper dongle boards.** The dongle firmware now also runs on ESP32-C3 boards: boards with a 0.42" OLED show the dongle's state as text, and the ESP32-C3-Zero and SuperMini show it on their LED. Pairing, the phone helper app and the PC app work the same way. For now an ESP32-C3 dongle is flashed with ESP-IDF tools (see `docs/dongle.md`); updating it from the settings window comes in a later version.
+
+---
+
+이번 버전에는 동글 펌웨어 0.6.0이 들어 있습니다. ESP32-S3-Zero 동글은 칩 종류를 알려 주는 것 말고는 바뀐 점이 없어 업데이트하지 않아도 됩니다.
+
+### 추가
+- **더 저렴한 동글 보드.** 동글 펌웨어가 ESP32-C3 보드에서도 동작합니다. 0.42인치 OLED가 달린 보드는 동글 상태를 글자로 보여 주고, ESP32-C3-Zero와 SuperMini는 LED로 보여 줍니다. 페어링, 폰 도우미 앱, PC 앱은 그대로 쓰면 됩니다. ESP32-C3 동글은 당분간 ESP-IDF 도구로 펌웨어를 올립니다(`docs/dongle.md` 참고). 설정 창에서 업데이트하는 기능은 다음 버전에 추가됩니다.
+
 ## [0.16.0] - 2026-12-08
 
 This release carries dongle firmware 0.5.0. Update the dongle from the settings window (**Dongle** page) after installing.
