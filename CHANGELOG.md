@@ -3,6 +3,28 @@
 Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `---` line and the Korean notes. `## [Unreleased]` collects the changes for the next release; `scripts/release.ps1 X.Y.Z` renames it to the new version and date. The app's update window (current language only) and the GitHub release notes show the entry as written (the app UI is available in Korean and English).
 버전마다 `## [X.Y.Z] - 날짜` 항목을 두고, 영문 설명 다음에 `---` 줄과 한글 설명을 씁니다. `## [Unreleased]`에는 다음 릴리스의 변경 내용을 모아 두고, `scripts/release.ps1 X.Y.Z`가 이를 새 버전과 날짜로 바꿉니다. 업데이트 창에는 현재 언어 부분만, GitHub 릴리스 노트에는 이 내용이 그대로 나옵니다.
 
+## [0.16.0] - 2026-12-08
+
+This release carries dongle firmware 0.5.0. Update the dongle from the settings window (**Dongle** page) after installing.
+
+### Added
+- **Media keys go to the phone.** While the pointer is on the phone, the keyboard's volume knob and media keys (volume up/down, mute, play/pause, next/previous track, stop) control the phone instead of the PC. Needs dongle firmware 0.5.0.
+- **Name your dongle.** Each dongle now shows up on phones as "Twinput-" plus a short code (by default the last 4 characters of its Bluetooth address, e.g. "Twinput-3F2A"), so you can tell your dongle apart from others when pairing. Change the part after "Twinput-" in the settings window (**Dongle** page): letters, digits, "-" and "_", up to 12 characters. The name is stored in the dongle, so it stays the same on other PCs.
+
+### Known issue
+- Right after the dongle update, a phone may stay connected without working as a keyboard and mouse (seen once on a Galaxy). If the pointer does nothing on the phone, open the phone's Bluetooth settings and tap the Twinput device once; after that it reconnects by itself as before. If media keys still do nothing, remove the dongle from the phone's Bluetooth settings and pair it again.
+
+---
+
+이번 버전에는 동글 펌웨어 0.5.0이 들어 있습니다. 설치한 뒤 설정 창(**동글** 페이지)에서 동글을 업데이트하세요.
+
+### 추가
+- **미디어 키가 폰으로 갑니다.** 포인터가 폰에 있는 동안 키보드의 볼륨 노브와 미디어 키(볼륨 올림/내림, 음소거, 재생/일시정지, 다음/이전 곡, 정지)가 PC 대신 폰을 조절합니다. 동글 펌웨어 0.5.0이 필요합니다.
+- **동글 이름 정하기.** 이제 동글이 폰에 "Twinput-"과 짧은 코드(기본값은 블루투스 주소의 마지막 4자리, 예: "Twinput-3F2A")로 보여서, 페어링할 때 내 동글을 다른 동글과 구별할 수 있습니다. 설정 창(**동글** 페이지)에서 "Twinput-" 뒷부분을 바꿀 수 있습니다(영문, 숫자, "-", "_", 최대 12자). 이름은 동글에 저장되므로 다른 PC에서도 그대로입니다.
+
+### 알려진 문제
+- 동글을 업데이트한 직후, 폰이 연결은 되어 있는데 키보드·마우스로 동작하지 않을 수 있습니다(Galaxy에서 한 번 확인). 폰에서 포인터가 움직이지 않으면 폰의 블루투스 설정에서 Twinput 기기를 한 번 누르세요. 그 뒤로는 예전처럼 저절로 다시 연결됩니다. 그래도 미디어 키가 동작하지 않으면 폰의 블루투스 설정에서 동글을 삭제하고 다시 페어링하세요.
+
 ## [0.15.2] - 2026-12-07
 
 ### Changed
