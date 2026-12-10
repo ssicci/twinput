@@ -133,6 +133,8 @@ public class DonglePhoneLinkTests
         public volatile bool AwaitingEntry;
         /// <summary>The STATUS screen field of firmware 0.4.0+ (companion service).</summary>
         public volatile string ScreenField = "screen=none";
+        /// <summary>The STATUS chip field of firmware 0.6.0+ ("chip=esp32c3"); empty: older firmware without it.</summary>
+        public string ChipField = "";
 
         public void WriteLine(string line)
         {
@@ -141,7 +143,7 @@ public class DonglePhoneLinkTests
             if (line == "S")
                 Incoming.Add(Pairing
                     ? $"STATUS proto=1 fw=0.2.0 ble={Ble} bonds={Bonds} queue=0 name=Twinput-5686 pairing={(PairingOpen ? "open" : "closed")} left={(PairingOpen ? 60 : 0)} iocap=2 {ScreenField} uptime=1"
-                    : $"STATUS proto=1 fw=0.1.0 ble={Ble} bonds=1 queue=0");
+                    : $"STATUS proto=1 fw=0.1.0 {ChipField} ble={Ble} bonds=1 queue=0");
             else if (Pairing && line.StartsWith("P "))
             {
                 int sec = int.Parse(line[2..]);

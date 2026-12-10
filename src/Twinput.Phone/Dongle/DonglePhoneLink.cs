@@ -51,8 +51,9 @@ public sealed class DongleLinkOptions
     public Action<string>? Log { get; init; }
 
     /// <summary>
-    /// Folder with the dongle firmware the app carries (<c>Twinput-Dongle-&lt;version&gt;.bin</c>, the highest version is
-    /// used). Null: <c>tools\firmware</c> next to the app.
+    /// Folder with the dongle firmware the app carries (<c>Twinput-Dongle-&lt;version&gt;.bin</c> for the ESP32-S3,
+    /// <c>Twinput-Dongle-C3-&lt;version&gt;.bin</c> for the ESP32-C3; the highest version for the dongle's chip is used).
+    /// Null: <c>tools\firmware</c> next to the app.
     /// </summary>
     public string? FirmwareFolder { get; init; }
 
@@ -720,6 +721,7 @@ public sealed class DonglePhoneLink : IPhoneLink
     {
         LastStatus = s;
         _knownPort = _session?.PortName ?? _knownPort;
+        _knownChip = DongleChips.FromStatus(s.Chip) is { } chip ? (int)chip : -1;
         RaiseFirmwareIfChanged();
         ApplyName(NameFromStatus(s));
         ApplyPairingStatus(s);
@@ -759,31 +761,31 @@ public sealed class DonglePhoneLink : IPhoneLink
 
     private volatile bool _flashing, _updating, _loopParked;
     private volatile string? _knownPort;      // the last port that answered STATUS as a Twinput dongle
+    private volatile int _knownChip = -1;     // that dongle's chip (STATUS chip=, none: ESP32-S3), -1: unknown chip
     private int _updateBusy;
     private DongleFirmware? _lastFirmware;
     private readonly object _firmwareLock = new();
-    private string? _bundledPath;
-    private bool _bundledSearched;
+    private readonly Dictionary<DongleChip, string?> _bundledPaths = [];
 
     /// <summary>Why the last firmware update failed (developer text), or null.</summary>
     public string? LastUpdateError { get; private set; }
 
     public event Action<DongleFirmware?>? DongleFirmwareChanged;
 
-    /// <summary>The firmware image the app carries, or null.</summary>
-    public string? BundledFirmwarePath
+    /// <summary>The chip of the last dongle that answered STATUS, or null (none seen, or a chip the app has no image for).</summary>
+    public DongleChip? KnownChip => _knownChip >= 0 ? (DongleChip)_knownChip : null;
+
+    /// <summary>The firmware image the app carries for the dongle's chip, or null (no dongle seen, unknown chip, no image).</summary>
+    public string? BundledFirmwarePath => KnownChip is { } chip ? BundledFirmwarePathFor(chip) : null;
+
+    /// <summary>The firmware image the app carries for <paramref name="chip"/>, or null.</summary>
+    public string? BundledFirmwarePathFor(DongleChip chip)
     {
-        get
+        lock (_firmwareLock)
         {
-            lock (_firmwareLock)
-            {
-                if (!_bundledSearched)
-                {
-                    _bundledSearched = true;
-                    _bundledPath = DongleFirmwareImage.FindNewest(_options.FirmwareFolder ?? Path.Combine(AppContext.BaseDirectory, "tools", "firmware"));
-                }
-                return _bundledPath;
-            }
+            if (!_bundledPaths.TryGetValue(chip, out var path))
+                _bundledPaths[chip] = path = DongleFirmwareImage.FindNewest(_options.FirmwareFolder ?? Path.Combine(AppContext.BaseDirectory, "tools", "firmware"), chip);
+            return path;
         }
     }
 
@@ -825,7 +827,7 @@ public sealed class DonglePhoneLink : IPhoneLink
         try
         {
             var image = DongleFirmwareImage.Load(path);
-            Log($"firmware update to {image.Version} on {port}");
+            Log($"firmware update to {image.Version} ({image.Chip.DisplayName()}) on {port}");
             _updating = true;
             _loopParked = false;
             _flashing = true;

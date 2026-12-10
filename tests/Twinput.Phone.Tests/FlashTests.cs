@@ -8,7 +8,7 @@ using Twinput.Phone.Dongle.Flash;
 namespace Twinput.Phone.Tests;
 
 /// <summary>
-/// A fake ESP32-S3 ROM loader behind a fake serial port: SLIP frames, the commands the flasher uses, a 4 MB flash.
+/// A fake ESP32-S3 / ESP32-C3 ROM loader behind a fake serial port: SLIP frames, the commands the flasher uses, a 4 MB flash.
 /// It enters the loader only after the DTR/RTS reset sequence, and can fail a chosen data block once.
 /// </summary>
 internal sealed class FakeRom : IFlashSerial
@@ -18,6 +18,9 @@ internal sealed class FakeRom : IFlashSerial
     public bool InLoader, Reset, Disposed;
     public int FailBlockOnce = -1;      // throw IOException when this DEFL_DATA seq arrives (once)
     public bool NeverAnswer;            // a board that never reaches the loader
+    public DongleChip Chip = DongleChip.Esp32S3;
+    public uint? Magic;                 // the chip-detect value (default: the chip's usual one)
+    public uint? SecurityChipId;        // GET_SECURITY_INFO's chip id; null: the command fails
     private bool _dtr, _rts, _dtrSeen;
     private readonly Queue<byte> _out = new();
     private readonly List<byte> _in = [];
@@ -80,6 +83,7 @@ internal sealed class FakeRom : IFlashSerial
             EspRomLoader.Sync => "sync", EspRomLoader.ReadReg => $"read {W(0):X}", EspRomLoader.WriteReg => $"write {W(0):X}={W(1):X}",
             EspRomLoader.SpiAttach => "attach", EspRomLoader.SpiSetParams => $"params {W(1)}", EspRomLoader.FlashBegin => $"erase {W(3):X}+{W(0):X}",
             EspRomLoader.FlashDeflBegin => $"begin {W(3):X}", EspRomLoader.FlashDeflData => "data", EspRomLoader.SpiFlashMd5 => $"md5 {W(0):X}",
+            EspRomLoader.GetSecurityInfo => "security-info",
             _ => $"op {op:X}",
         });
         switch (op)
@@ -88,7 +92,20 @@ internal sealed class FakeRom : IFlashSerial
                 for (int i = 0; i < 8; i++) Reply(op, 0x12345678, []);
                 return;
             case EspRomLoader.ReadReg:
-                Reply(op, W(0) switch { 0x40001000 => 9u, 0x3FCEF14C => 4u, _ => 0u }, []);
+                uint magic = Magic ?? (Chip == DongleChip.Esp32C3 ? 0x1B31506Fu : 9u);
+                Reply(op, (W(0), Chip) switch
+                {
+                    (0x40001000, _) => magic,
+                    (0x3FCEF14C, DongleChip.Esp32S3) => 4u,   // UARTDEV_BUF_NO: USB Serial/JTAG
+                    (0x3FCDF07C, DongleChip.Esp32C3) => 3u,
+                    _ => 0u,
+                }, []);
+                return;
+            case EspRomLoader.GetSecurityInfo:
+                if (SecurityChipId is not { } id) { Reply(op, 0, [], status: 1); return; }
+                var info = new byte[20];
+                BinaryPrimitives.WriteUInt32LittleEndian(info.AsSpan(12), id);
+                Reply(op, 0, info);
                 return;
             case EspRomLoader.FlashBegin:
                 Array.Fill(Flash, (byte)0xFF, (int)W(3), (int)W(0));
@@ -122,9 +139,11 @@ internal sealed class FakeRom : IFlashSerial
         Reply(op, 0, []);
     }
 
-    private void Reply(byte op, uint value, byte[] data)
+    private void Reply(byte op, uint value, byte[] data, byte status = 0)
     {
         var r = new byte[8 + data.Length + 4];
+        r[8 + data.Length] = status;
+        if (status != 0) r[9 + data.Length] = 0x05;   // "invalid command"
         r[0] = 1; r[1] = op;
         BinaryPrimitives.WriteUInt16LittleEndian(r.AsSpan(2), (ushort)(data.Length + 4));
         BinaryPrimitives.WriteUInt32LittleEndian(r.AsSpan(4), value);
@@ -136,7 +155,7 @@ internal sealed class FakeRom : IFlashSerial
 public class FlashTests
 {
     /// <summary>A small merged image: bootloader at 0x0 (4 MB flash), partition table at 0x8000, app at 0x10000.</summary>
-    internal static byte[] Image(int appSize = 40_000, byte seed = 1)
+    internal static byte[] Image(int appSize = 40_000, byte seed = 1, DongleChip chip = DongleChip.Esp32S3)
     {
         var img = new byte[0x10000 + appSize];
         Array.Fill(img, (byte)0xFF);
@@ -158,6 +177,7 @@ public class FlashTests
         var rnd = new Random(seed);
         rnd.NextBytes(img.AsSpan(0x10000, appSize));
         img[0x10000] = 0xE9;
+        BinaryPrimitives.WriteUInt16LittleEndian(img.AsSpan(12), chip.ImageChipId());   // image header chip id
         return img;
     }
 
@@ -179,6 +199,8 @@ public class FlashTests
     [Theory]
     [InlineData("Twinput-Dongle-0.4.1.bin", "0.4.1")]
     [InlineData("twinput-dongle-10.0.12.bin", "10.0.12")]
+    [InlineData("Twinput-Dongle-C3-0.6.0.bin", "0.6.0")]
+    [InlineData("Twinput-Dongle-X9-0.6.0.bin", null)]
     [InlineData("Twinput-Dongle.bin", null)]
     [InlineData("other.bin", null)]
     public void Version_comes_from_the_file_name(string name, string? version)
@@ -278,6 +300,118 @@ public class FlashTests
         Assert.All(rom.Flash.AsSpan(0x9000, 0x6000).ToArray(), b => Assert.Equal(0xFF, b));
     }
 
+    // ---- ESP32-C3 ----
+
+    [Theory]
+    [InlineData(null, DongleChip.Esp32S3)]        // firmware before 0.6.0 has no chip= and was built only for the S3
+    [InlineData("", DongleChip.Esp32S3)]
+    [InlineData("esp32s3", DongleChip.Esp32S3)]
+    [InlineData("esp32c3", DongleChip.Esp32C3)]
+    [InlineData("esp32c6", null)]                 // no image for it: no update
+    public void The_chip_comes_from_status(string? chip, DongleChip? expected)
+        => Assert.Equal(expected, DongleChips.FromStatus(chip));
+
+    [Fact]
+    public void Status_reports_the_chip()
+    {
+        Assert.Equal("esp32c3", DongleProtocol.ParseStatus("STATUS proto=1 fw=0.6.0 chip=esp32c3 ble=connected bonds=1 queue=0")!.Chip);
+        Assert.Null(DongleProtocol.ParseStatus("STATUS proto=1 fw=0.5.0 ble=connected bonds=1 queue=0")!.Chip);
+    }
+
+    [Theory]
+    [InlineData("Twinput-Dongle-0.6.0.bin", DongleChip.Esp32S3)]
+    [InlineData("Twinput-Dongle-C3-0.6.0.bin", DongleChip.Esp32C3)]
+    [InlineData("twinput-dongle-c3-0.6.0.bin", DongleChip.Esp32C3)]
+    [InlineData("Twinput-Dongle-X9-0.6.0.bin", null)]
+    public void The_chip_comes_from_the_file_name(string name, DongleChip? chip)
+        => Assert.Equal(chip, DongleFirmwareImage.ChipFromName(name));
+
+    [Fact]
+    public void The_newest_image_is_chosen_per_chip()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "twinput-fw-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            foreach (var n in new[] { "Twinput-Dongle-0.5.0.bin", "Twinput-Dongle-0.6.0.bin", "Twinput-Dongle-C3-0.6.0.bin", "Twinput-Dongle-C3-0.6.1.bin" })
+                File.WriteAllBytes(Path.Combine(dir, n), []);
+            Assert.Equal("Twinput-Dongle-0.6.0.bin", Path.GetFileName(DongleFirmwareImage.FindNewest(dir, DongleChip.Esp32S3)));
+            Assert.Equal("Twinput-Dongle-C3-0.6.1.bin", Path.GetFileName(DongleFirmwareImage.FindNewest(dir, DongleChip.Esp32C3)));
+            File.Delete(Path.Combine(dir, "Twinput-Dongle-C3-0.6.0.bin"));
+            File.Delete(Path.Combine(dir, "Twinput-Dongle-C3-0.6.1.bin"));
+            Assert.Null(DongleFirmwareImage.FindNewest(dir, DongleChip.Esp32C3));   // never an S3 image for a C3
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void The_image_header_says_the_chip()
+    {
+        Assert.Equal(DongleChip.Esp32S3, new DongleFirmwareImage(Image()).Chip);
+        Assert.Equal(DongleChip.Esp32C3, new DongleFirmwareImage(Image(chip: DongleChip.Esp32C3)).Chip);
+        var other = Image();
+        BinaryPrimitives.WriteUInt16LittleEndian(other.AsSpan(12), 13);   // ESP32-C6
+        Assert.Throws<InvalidDataException>(() => new DongleFirmwareImage(other));
+    }
+
+    [Theory]
+    [InlineData(0x6921506Fu)]
+    [InlineData(0x1B31506Fu)]
+    [InlineData(0x4881606Fu)]
+    [InlineData(0x4361606Fu)]
+    public void Writes_a_C3_with_its_own_watchdog_registers(uint magic)
+    {
+        var rom = new FakeRom { Chip = DongleChip.Esp32C3, Magic = magic };
+        rom.Flash.AsSpan(0x9000, 0x6000).Fill(0x42);
+        var data = Image(chip: DongleChip.Esp32C3);
+        Flasher(rom).Write("COM9", new DongleFirmwareImage(data), null, CancellationToken.None);
+
+        Assert.True(data.AsSpan(0x10000).SequenceEqual(rom.Flash.AsSpan(0x10000, data.Length - 0x10000)));
+        Assert.All(rom.Flash.AsSpan(0x9000, 0x6000).ToArray(), b => Assert.Equal(0x42, b));
+        var c = rom.Commands;
+        Assert.Contains("read 3FCDF07C", c);                  // C3 UARTDEV_BUF_NO
+        Assert.Contains("write 600080A8=50D83AA1", c);        // RTC watchdog unlocked
+        Assert.Contains("write 60008090=0", c);               // RTC watchdog off
+        Assert.Contains("write 600080B0=8F1D312A", c);        // super watchdog unlocked
+        Assert.Contains(c, x => x.StartsWith("write 600080AC="));   // super watchdog auto-feed
+        Assert.DoesNotContain(c, x => x.StartsWith("write 6000812C"));   // the S3's force-download-boot register
+        Assert.DoesNotContain("security-info", c);
+        Assert.Equal("reset-run", c[^1]);
+    }
+
+    [Fact]
+    public void A_newer_C3_revision_is_recognised_by_its_chip_id()
+    {
+        var rom = new FakeRom { Chip = DongleChip.Esp32C3, Magic = 0x12345678, SecurityChipId = EspRomLoader.Esp32C3ChipId };
+        Flasher(rom).Write("COM9", new DongleFirmwareImage(Image(chip: DongleChip.Esp32C3)), null, CancellationToken.None);
+        Assert.Contains("security-info", rom.Commands);
+        Assert.True(rom.Reset);
+    }
+
+    [Theory]
+    [InlineData(DongleChip.Esp32C3, DongleChip.Esp32S3)]
+    [InlineData(DongleChip.Esp32S3, DongleChip.Esp32C3)]
+    public void An_image_for_the_other_chip_is_never_written(DongleChip board, DongleChip image)
+    {
+        var rom = new FakeRom { Chip = board };
+        var ex = Assert.Throws<EspRomException>(() => Flasher(rom).Write("COM9", new DongleFirmwareImage(Image(chip: image)), null, CancellationToken.None));
+        Assert.Contains("the image is for", ex.Message);
+        Assert.All(rom.Flash.AsSpan(0, 0x9000).ToArray(), b => Assert.Equal(0xFF, b));
+        Assert.DoesNotContain(rom.Commands, x => x.StartsWith("begin") || x == "attach");
+        Assert.True(rom.Reset);   // left download mode
+    }
+
+    [Theory]
+    [InlineData(null)]          // a ROM without GET_SECURITY_INFO
+    [InlineData(13u)]           // ESP32-C6
+    public void An_unknown_chip_is_refused(uint? chipId)
+    {
+        var rom = new FakeRom { Magic = 0x2CE0806F, SecurityChipId = chipId };
+        var ex = Assert.Throws<EspRomException>(() => Flasher(rom).Write("COM9", new DongleFirmwareImage(Image()), null, CancellationToken.None));
+        Assert.Contains("unsupported chip", ex.Message);
+        Assert.All(rom.Flash.AsSpan(0, 0x9000).ToArray(), b => Assert.Equal(0xFF, b));
+    }
+
     /// <summary>Progress&lt;T&gt; posts to the thread pool; tests need the calls in order and done on return.</summary>
     internal sealed class SyncProgress(Action<double> report) : IProgress<double>
     {
@@ -331,6 +465,48 @@ public class DongleFirmwareLinkTests : IDisposable
         Assert.Contains(seen, f => f is { Updating: true });
         DonglePhoneLinkTests.WaitUntil(() => link.State == PhoneLinkState.Ready);   // back after the restart
         Assert.Equal(new DongleFirmware("0.1.0", "0.5.0", true, false), auto.DongleFirmware);   // the fake still says 0.1.0
+    }
+
+    [Fact]
+    public async Task A_C3_dongle_gets_the_C3_image()
+    {
+        File.WriteAllBytes(Path.Combine(_dir, "Twinput-Dongle-0.7.0.bin"), FlashTests.Image(seed: 5));
+        File.WriteAllBytes(Path.Combine(_dir, "Twinput-Dongle-C3-0.6.0.bin"), FlashTests.Image(seed: 6, chip: DongleChip.Esp32C3));
+        var rom = new FakeRom { Chip = DongleChip.Esp32C3 };
+        var c = new DonglePhoneLinkTests.FakeConnection { Ble = "connected", ChipField = "chip=esp32c3" };
+        var t = new DonglePhoneLinkTests.FakeTransport { Ports = ["COM5"], Next = c };
+        var o = DonglePhoneLinkTests.FastOptions();
+        await using var link = new DonglePhoneLink(t, new DongleLinkOptions
+        {
+            PollInterval = o.PollInterval, StatusInterval = o.StatusInterval, Pause = o.Pause,
+            FirmwareFolder = _dir, FlashSleep = _ => { }, OpenFlashPort = _ => rom,
+        });
+        await link.StartAsync(CancellationToken.None);
+        DonglePhoneLinkTests.WaitUntil(() => link.State == PhoneLinkState.Ready);
+        Assert.Equal(DongleChip.Esp32C3, link.KnownChip);
+        Assert.Equal(new DongleFirmware("0.1.0", "0.6.0", true, false), link.DongleFirmware);   // not the S3's 0.7.0
+
+        t.Next = new DonglePhoneLinkTests.FakeConnection { Ble = "connected", ChipField = "chip=esp32c3" };
+        Assert.True(await link.UpdateDongleFirmwareAsync(null, CancellationToken.None));
+        var c3 = FlashTests.Image(seed: 6, chip: DongleChip.Esp32C3);
+        Assert.True(c3.AsSpan(0x10000).SequenceEqual(rom.Flash.AsSpan(0x10000, c3.Length - 0x10000)));
+    }
+
+    [Fact]
+    public async Task A_dongle_of_an_unknown_chip_gets_no_update()
+    {
+        File.WriteAllBytes(Path.Combine(_dir, "Twinput-Dongle-0.7.0.bin"), FlashTests.Image());
+        var c = new DonglePhoneLinkTests.FakeConnection { Ble = "connected", ChipField = "chip=esp32c6" };
+        var o = DonglePhoneLinkTests.FastOptions();
+        await using var link = new DonglePhoneLink(new DonglePhoneLinkTests.FakeTransport { Ports = ["COM5"], Next = c }, new DongleLinkOptions
+        {
+            PollInterval = o.PollInterval, StatusInterval = o.StatusInterval, Pause = o.Pause, FirmwareFolder = _dir,
+            OpenFlashPort = _ => throw new InvalidOperationException("must not open"),
+        });
+        await link.StartAsync(CancellationToken.None);
+        DonglePhoneLinkTests.WaitUntil(() => link.State == PhoneLinkState.Ready);
+        Assert.Equal(new DongleFirmware("0.1.0", null, false, false), link.DongleFirmware);
+        Assert.False(await link.UpdateDongleFirmwareAsync(null, CancellationToken.None));
     }
 
     [Fact]

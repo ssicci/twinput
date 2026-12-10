@@ -62,7 +62,8 @@ public static class DongleProtocol
             f.GetValueOrDefault("name"),
             f.GetValueOrDefault("pairing") switch { "open" => true, "closed" => false, _ => null },
             int.TryParse(f.GetValueOrDefault("left"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int left) ? left : 0,
-            ParseScreenFields(f));
+            ParseScreenFields(f),
+            f.GetValueOrDefault("chip"));
     }
 
     /// <summary>
@@ -178,9 +179,10 @@ public enum DongleBle { Off, Advertising, Connected }
 
 /// <summary>
 /// A parsed STATUS reply. <paramref name="PairingOpen"/> is null for firmware without pairing control (before 0.2.0).
+/// <paramref name="Chip"/> is the <c>chip=</c> value of firmware 0.6.0+ (<c>esp32s3</c>, <c>esp32c3</c>), null before.
 /// </summary>
 public sealed record DongleStatus(int Proto, string Firmware, DongleBle Ble, int Bonds,
-    string? Name = null, bool? PairingOpen = null, int PairingSecondsLeft = 0, PhoneScreenReport? Screen = null);
+    string? Name = null, bool? PairingOpen = null, int PairingSecondsLeft = 0, PhoneScreenReport? Screen = null, string? Chip = null);
 
 public enum PhoneFold { Unknown = 0, Folded = 1, HalfOpen = 2, Open = 3 }
 

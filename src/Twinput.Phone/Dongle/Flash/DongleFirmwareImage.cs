@@ -5,7 +5,8 @@ namespace Twinput.Phone.Dongle.Flash;
 
 /// <summary>
 /// A dongle firmware image as CI builds it: esptool's merge_bin of bootloader, partition table and app, starting at
-/// flash address 0x0 (file name <c>Twinput-Dongle-&lt;version&gt;.bin</c>). Writing it skips every data partition of its
+/// flash address 0x0 (file name <c>Twinput-Dongle-&lt;version&gt;.bin</c> for the ESP32-S3,
+/// <c>Twinput-Dongle-C3-&lt;version&gt;.bin</c> for the ESP32-C3). Writing it skips every data partition of its
 /// partition table (NVS holds the phone pairings, phy_init the radio calibration), so an update keeps the pairings.
 /// </summary>
 public sealed partial class DongleFirmwareImage
@@ -20,6 +21,9 @@ public sealed partial class DongleFirmwareImage
     public string? Version { get; private init; }
 
     public byte[] Data { get; }
+
+    /// <summary>The chip the image is built for (the chip id in the bootloader's image header).</summary>
+    public DongleChip Chip { get; }
 
     /// <summary>Flash ranges to write, in address order (the image minus the data partitions).</summary>
     public IReadOnlyList<(int Offset, int Length)> Regions { get; }
@@ -36,7 +40,9 @@ public sealed partial class DongleFirmwareImage
     {
         Data = data;
         if (data.Length < PartitionTableOffset + PartitionTableSize || data[0] != 0xE9)
-            throw new InvalidDataException("not a merged ESP32-S3 image (no bootloader at 0x0)");
+            throw new InvalidDataException("not a merged dongle image (no bootloader at 0x0)");
+        ushort chipId = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(12));
+        Chip = DongleChips.FromImageChipId(chipId) ?? throw new InvalidDataException($"image for an unsupported chip (chip id {chipId})");
         Partitions = ParsePartitions(data);
         var apps = Partitions.Where(p => p.Type == 0).ToList();
         if (apps.Count == 0) throw new InvalidDataException("the partition table has no app partition");
@@ -50,15 +56,20 @@ public sealed partial class DongleFirmwareImage
     public static DongleFirmwareImage Load(string path)
         => new(File.ReadAllBytes(path)) { Path = path, Version = VersionFromName(System.IO.Path.GetFileName(path)) };
 
-    /// <summary>"Twinput-Dongle-0.4.1.bin" → "0.4.1".</summary>
+    /// <summary>"Twinput-Dongle-0.4.1.bin" → "0.4.1", "Twinput-Dongle-C3-0.6.0.bin" → "0.6.0".</summary>
     public static string? VersionFromName(string fileName)
-        => NameRegex().Match(fileName) is { Success: true } m ? m.Groups[1].Value : null;
+        => NameRegex().Match(fileName) is { Success: true } m ? m.Groups[2].Value : null;
 
-    /// <summary>The highest-version <c>Twinput-Dongle-*.bin</c> in a folder, or null.</summary>
-    public static string? FindNewest(string? folder)
+    /// <summary>The chip a file name is for (no chip tag: ESP32-S3), or null when it is not an image name.</summary>
+    public static DongleChip? ChipFromName(string fileName)
+        => NameRegex().Match(fileName) is { Success: true } m ? (m.Groups[1].Success ? DongleChip.Esp32C3 : DongleChip.Esp32S3) : null;
+
+    /// <summary>The highest-version image for <paramref name="chip"/> in a folder, or null.</summary>
+    public static string? FindNewest(string? folder, DongleChip chip = DongleChip.Esp32S3)
     {
         if (folder == null || !Directory.Exists(folder)) return null;
         return Directory.GetFiles(folder, "Twinput-Dongle-*.bin")
+            .Where(f => ChipFromName(System.IO.Path.GetFileName(f)) == chip)
             .Select(f => (File: f, V: System.Version.TryParse(VersionFromName(System.IO.Path.GetFileName(f)), out var v) ? v : null))
             .Where(x => x.V != null)
             .OrderByDescending(x => x.V)
@@ -101,6 +112,6 @@ public sealed partial class DongleFirmwareImage
         return regions;
     }
 
-    [GeneratedRegex(@"^Twinput-Dongle-(\d+\.\d+\.\d+)\.bin$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^Twinput-Dongle-(C3-)?(\d+\.\d+\.\d+)\.bin$", RegexOptions.IgnoreCase)]
     private static partial Regex NameRegex();
 }

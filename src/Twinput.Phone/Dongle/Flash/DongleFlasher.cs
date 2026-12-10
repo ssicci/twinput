@@ -20,7 +20,8 @@ public sealed class DongleFlasher(Func<string, IFlashSerial> open, Action<string
     /// Writes the image. <paramref name="eraseAll"/> erases the whole flash first (developer tool, blank boards: this
     /// also erases the pairings). Throws <see cref="IOException"/> (or <see cref="EspRomException"/>) on failure and
     /// <see cref="OperationCanceledException"/> when cancelled; in both cases the chip is reset (the old or partial
-    /// firmware then fails to start, and a new attempt reaches the ROM loader again).
+    /// firmware then fails to start, and a new attempt reaches the ROM loader again). The board's chip must be the one
+    /// the image is built for, so an ESP32-S3 image is never written to an ESP32-C3 or the other way round.
     /// </summary>
     public void Write(string portName, DongleFirmwareImage image, IProgress<double>? progress, CancellationToken ct, bool eraseAll = false)
     {
@@ -42,7 +43,7 @@ public sealed class DongleFlasher(Func<string, IFlashSerial> open, Action<string
                 }
             }
             Log("ROM loader connected");
-            rom.Prepare(image.FlashSize);
+            Log($"chip {rom.Prepare(image.FlashSize, image.Chip).DisplayName()}");
             if (eraseAll)
             {
                 Log($"erasing all {image.FlashSize / 1024} KB");

@@ -8,7 +8,7 @@ namespace Twinput.Phone.Dongle.Flash;
 public sealed class EspRomException(string message) : IOException(message);
 
 /// <summary>
-/// The ESP32-S3 ROM serial bootloader protocol, written from Espressif's published protocol description (esptool's
+/// The ESP32-S3 / ESP32-C3 ROM serial bootloader protocol, written from Espressif's published protocol description (esptool's
 /// "serial protocol" documentation); esptool itself (GPL) is not used or bundled. Packets are SLIP frames:
 /// request <c>00 op len16 checksum32 data</c>, response <c>01 op len16 value32 data</c>, where the ROM puts 4 status
 /// bytes at the end of the data (status, error, 0, 0). Only the ROM loader is used (no RAM stub), so writes go in
@@ -17,7 +17,8 @@ public sealed class EspRomException(string message) : IOException(message);
 public sealed class EspRomLoader(IFlashSerial port, Action<string>? log = null)
 {
     public const byte FlashBegin = 0x02, FlashData = 0x03, FlashEnd = 0x04, Sync = 0x08, WriteReg = 0x09, ReadReg = 0x0A,
-        SpiSetParams = 0x0B, SpiAttach = 0x0D, FlashDeflBegin = 0x10, FlashDeflData = 0x11, FlashDeflEnd = 0x12, SpiFlashMd5 = 0x13;
+        SpiSetParams = 0x0B, SpiAttach = 0x0D, FlashDeflBegin = 0x10, FlashDeflData = 0x11, FlashDeflEnd = 0x12, SpiFlashMd5 = 0x13,
+        GetSecurityInfo = 0x14;
 
     /// <summary>The ROM loader's flash write block size.</summary>
     public const int BlockSize = 0x400;
@@ -25,12 +26,33 @@ public sealed class EspRomLoader(IFlashSerial port, Action<string>? log = null)
     /// <summary>ESP32-S3: the value read at 0x40001000 (chip detect magic).</summary>
     public const uint Esp32S3Magic = 0x9;
 
-    private const uint ChipDetectMagicReg = 0x40001000;
-    private const uint UartDevBufNo = 0x3FCEF14C;   // ROM variable: which port the loader talks on (4 = USB Serial/JTAG)
+    /// <summary>ESP32-C3: the values read at 0x40001000, one per silicon revision (ECO0/1, ECO3, ECO6, ECO7).</summary>
+    public static readonly uint[] Esp32C3Magics = [0x6921506F, 0x1B31506F, 0x4881606F, 0x4361606F];
+
+    /// <summary>The chip id GET_SECURITY_INFO reports (the same id as in an image header).</summary>
+    public const uint Esp32S3ChipId = 9, Esp32C3ChipId = 5;
+
+    public const uint ChipDetectMagicReg = 0x40001000;
     private const uint RtcCntlBase = 0x60008000;
-    private const uint WdtConfig0 = RtcCntlBase + 0x98, WdtWProtect = RtcCntlBase + 0xB0, WdtWKey = 0x50D83AA1;
-    private const uint SwdConf = RtcCntlBase + 0xB4, SwdWProtect = RtcCntlBase + 0xB8, SwdWKey = 0x8F1D312A, SwdAutoFeed = 1u << 31;
-    private const uint RtcCntlOption1 = 0x6000812C;  // bit 0: force download boot
+    private const uint WdtWKey = 0x50D83AA1, SwdWKey = 0x8F1D312A, SwdAutoFeed = 1u << 31;
+
+    /// <summary>
+    /// Per-chip addresses (from Espressif's technical reference manuals, as esptool uses them): the ROM variable that says
+    /// which port the loader talks on and its USB Serial/JTAG value, the RTC watchdog and super watchdog registers, and
+    /// the "force download boot" register to clear before leaving the loader (none on the C3).
+    /// </summary>
+    internal sealed record ChipRegs(uint UartDevBufNo, uint UsbJtagSerial, uint WdtConfig0, uint WdtWProtect, uint SwdConf, uint SwdWProtect,
+        uint? ForceDownloadBoot);
+
+    internal static ChipRegs Regs(DongleChip chip) => chip switch
+    {
+        DongleChip.Esp32S3 => new(0x3FCEF14C, 4, RtcCntlBase + 0x98, RtcCntlBase + 0xB0, RtcCntlBase + 0xB4, RtcCntlBase + 0xB8, 0x6000812C),
+        DongleChip.Esp32C3 => new(0x3FCDF07C, 3, RtcCntlBase + 0x90, RtcCntlBase + 0xA8, RtcCntlBase + 0xAC, RtcCntlBase + 0xB0, null),
+        _ => throw new ArgumentOutOfRangeException(nameof(chip)),
+    };
+
+    /// <summary>The chip <see cref="Prepare"/> found, or null before it ran.</summary>
+    public DongleChip? Chip { get; private set; }
 
     private const int DefaultTimeoutMs = 3000;
     private readonly byte[] _buf = new byte[4096];
@@ -59,7 +81,11 @@ public sealed class EspRomLoader(IFlashSerial port, Action<string>? log = null)
     public void HardReset(Action<int>? sleep = null)
     {
         sleep ??= Thread.Sleep;
-        try { WriteRegister(RtcCntlOption1, 0, 0x1); } catch (Exception ex) when (ex is IOException) { /* reset anyway */ }
+        // An unknown chip gets no register write, only the reset.
+        if (Chip is { } chip && Regs(chip).ForceDownloadBoot is { } option1)
+        {
+            try { WriteRegister(option1, 0, 0x1); } catch (Exception ex) when (ex is IOException) { /* reset anyway */ }
+        }
         port.SetDtr(false);
         port.SetRts(true);
         sleep(100);
@@ -94,20 +120,52 @@ public sealed class EspRomLoader(IFlashSerial port, Action<string>? log = null)
         return false;
     }
 
-    /// <summary>Checks the chip, keeps its watchdogs from resetting it during a long write, and attaches the SPI flash.</summary>
-    public void Prepare(int flashSize)
+    /// <summary>
+    /// Detects the chip: the chip-detect magic at 0x40001000, and for a magic this code does not know (a newer silicon
+    /// revision) the chip id from GET_SECURITY_INFO. Throws for any chip other than an ESP32-S3 or ESP32-C3.
+    /// </summary>
+    public DongleChip DetectChip()
     {
         uint magic = ReadRegister(ChipDetectMagicReg);
-        if (magic != Esp32S3Magic) throw new EspRomException($"not an ESP32-S3 (chip magic {magic:X})");
-        // Over USB Serial/JTAG the RTC watchdog and the super watchdog are not fed by the ROM loader (esptool does the same).
-        if (ReadRegister(UartDevBufNo) == 4)
+        if (magic == Esp32S3Magic) return DongleChip.Esp32S3;
+        if (Array.IndexOf(Esp32C3Magics, magic) >= 0) return DongleChip.Esp32C3;
+        uint? id = null;
+        try
         {
-            WriteRegister(WdtWProtect, WdtWKey);
-            WriteRegister(WdtConfig0, 0);
-            WriteRegister(WdtWProtect, 0);
-            WriteRegister(SwdWProtect, SwdWKey);
-            WriteRegister(SwdConf, ReadRegister(SwdConf) | SwdAutoFeed);
-            WriteRegister(SwdWProtect, 0);
+            // flags(4) flash_crypt_cnt(1) key_purposes(7) chip_id(4) api_version(4); older ROMs stop before chip_id.
+            var d = Check("security info", GetSecurityInfo, [], 0, DefaultTimeoutMs).Data;
+            if (d.Length >= 16) id = BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(12));
+        }
+        catch (EspRomException) { /* a ROM without the command */ }
+        string idText = id is { } i ? $", chip id {i}" : "";
+        return id switch
+        {
+            Esp32S3ChipId => DongleChip.Esp32S3,
+            Esp32C3ChipId => DongleChip.Esp32C3,
+            _ => throw new EspRomException($"unsupported chip (chip magic {magic:X}{idText})"),
+        };
+    }
+
+    /// <summary>
+    /// Checks the chip (it must be <paramref name="expected"/> when given), keeps its watchdogs from resetting it during
+    /// a long write, and attaches the SPI flash. Returns the chip.
+    /// </summary>
+    public DongleChip Prepare(int flashSize, DongleChip? expected = null)
+    {
+        var chip = DetectChip();
+        Chip = chip;   // so that HardReset uses this chip's registers even when the check below fails
+        if (expected is { } want && chip != want)
+            throw new EspRomException($"the board is an {chip.DisplayName()}, the image is for an {want.DisplayName()}");
+        var r = Regs(chip);
+        // Over USB Serial/JTAG the RTC watchdog and the super watchdog are not fed by the ROM loader (esptool does the same).
+        if (ReadRegister(r.UartDevBufNo) == r.UsbJtagSerial)
+        {
+            WriteRegister(r.WdtWProtect, WdtWKey);
+            WriteRegister(r.WdtConfig0, 0);
+            WriteRegister(r.WdtWProtect, 0);
+            WriteRegister(r.SwdWProtect, SwdWKey);
+            WriteRegister(r.SwdConf, ReadRegister(r.SwdConf) | SwdAutoFeed);
+            WriteRegister(r.SwdWProtect, 0);
         }
         Check("SPI attach", SpiAttach, new byte[8], 0, DefaultTimeoutMs);
         var p = new byte[24];
@@ -118,6 +176,7 @@ public sealed class EspRomLoader(IFlashSerial port, Action<string>? log = null)
         BinaryPrimitives.WriteUInt32LittleEndian(p.AsSpan(16), 256);           // page
         BinaryPrimitives.WriteUInt32LittleEndian(p.AsSpan(20), 0xFFFF);        // status mask
         Check("set SPI parameters", SpiSetParams, p, 0, DefaultTimeoutMs);
+        return chip;
     }
 
     // ---- flash ----
