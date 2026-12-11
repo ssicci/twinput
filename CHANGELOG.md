@@ -3,12 +3,22 @@
 Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `---` line and the Korean notes. `## [Unreleased]` collects the changes for the next release; `scripts/release.ps1 X.Y.Z` renames it to the new version and date. The app's update window (current language only) and the GitHub release notes show the entry as written (the app UI is available in Korean and English).
 버전마다 `## [X.Y.Z] - 날짜` 항목을 두고, 영문 설명 다음에 `---` 줄과 한글 설명을 씁니다. `## [Unreleased]`에는 다음 릴리스의 변경 내용을 모아 두고, `scripts/release.ps1 X.Y.Z`가 이를 새 버전과 날짜로 바꿉니다. 업데이트 창에는 현재 언어 부분만, GitHub 릴리스 노트에는 이 내용이 그대로 나옵니다.
 
-## [Unreleased]
+## [0.18.0] - 2026-12-11
+
+This release carries the same dongle firmware as 0.17.0 (0.6.0).
+
+### Added
+- **Update ESP32-C3 dongles from the app.** The settings window (**Dongle** page) now updates ESP32-C3 dongles too, the same way as ESP32-S3-Zero dongles: the app picks the right firmware for the board and keeps its pairings. Dongles flashed with ESP-IDF tools no longer need them for later updates.
 
 ### Fixed
 - **Dark mode.** With Windows set to the dark app mode, the settings window showed white text on a light background and was hard to read. The settings window, the update window and the right-click menu now follow Windows light/dark, including the title bar, and switch right away when you change the Windows setting.
 
 ---
+
+이번 버전의 동글 펌웨어는 0.17.0과 같습니다(0.6.0).
+
+### 추가
+- **ESP32-C3 동글도 앱에서 업데이트.** 이제 설정 창(**동글** 페이지)에서 ESP32-C3 동글도 ESP32-S3-Zero 동글과 똑같이 업데이트할 수 있습니다. 앱이 보드에 맞는 펌웨어를 골라 쓰고, 페어링은 그대로 유지됩니다. ESP-IDF 도구로 펌웨어를 올렸던 동글도 다음 업데이트부터는 도구가 필요 없습니다.
 
 ### 수정
 - **어두운 테마.** Windows 앱 모드를 어둡게 해 두면 설정 창이 밝은 배경 위에 흰 글자로 나와 읽기 어려웠습니다. 이제 설정 창, 업데이트 창, 오른쪽 클릭 메뉴가 제목 표시줄까지 Windows의 밝게/어둡게 설정을 따르고, 설정을 바꾸면 바로 바뀝니다.
