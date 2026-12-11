@@ -71,7 +71,7 @@ internal sealed class UpdateForm : Form
     private readonly Button _later = new() { AutoSize = true };
     private readonly Button _skip = new() { AutoSize = true };
     private readonly ProgressBar _bar = new() { Width = 480, Visible = false };
-    private readonly Label _status = new() { AutoSize = true, MaximumSize = new Size(480, 0), ForeColor = Color.DimGray };
+    private readonly Label _status = new() { AutoSize = true, MaximumSize = new Size(480, 0) };
     private readonly Label _title = new() { AutoSize = true, MaximumSize = new Size(480, 0), Font = new Font(SystemFonts.MessageBoxFont!, FontStyle.Bold) };
     private readonly Label _caption = new() { AutoSize = true, Margin = new Padding(0, 10, 0, 2) };
     private readonly TextBox _box = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Width = 480, Height = 260 };
@@ -104,6 +104,24 @@ internal sealed class UpdateForm : Form
         _later.Click += async (_, _) => await onChoice(this, Choice.Later);
         _skip.Click += async (_, _) => await onChoice(this, Choice.Skip);
         ApplyLanguage();
+        ApplyTheme(Core.AppTheme.IsSystemDark());
+    }
+
+    /// <summary>지금 입힌 테마가 어두운지 (테스트용).</summary>
+    internal bool DarkTheme { get; private set; }
+
+    /// <summary>라이트·다크를 입힌다. Windows 테마가 바뀌면 컨트롤러가 다시 부른다.</summary>
+    public void ApplyTheme(bool dark)
+    {
+        DarkTheme = dark;
+        Native.WinFormsTheme.Apply(this, dark);
+        _status.ForeColor = Native.WinFormsPalette.For(dark).SecondaryFore;
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        Native.WinFormsTheme.SetDarkTitleBar(Handle, DarkTheme);   // 제목 표시줄은 창 핸들이 생긴 뒤에만 바꿀 수 있다
     }
 
     public void ApplyLanguage()
@@ -168,6 +186,9 @@ internal sealed class UpdateController
 
     /// <summary>열려 있는 업데이트 창의 언어를 바꾼다.</summary>
     public void ApplyLanguage() { if (_form is { IsDisposed: false }) _form.ApplyLanguage(); }
+
+    /// <summary>열려 있는 업데이트 창의 라이트·다크를 Windows 설정에 맞춘다.</summary>
+    public void ApplyTheme(bool dark) { if (_form is { IsDisposed: false }) _form.ApplyTheme(dark); }
 
     public async Task CheckAsync(bool manual)
     {

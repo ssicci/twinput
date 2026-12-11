@@ -50,27 +50,40 @@ public partial class SettingsWindow : Wpf.Ui.Controls.FluentWindow
     /// <summary>알림을 눌렀을 때처럼 특정 페이지로 연다.</summary>
     public void Navigate(SettingsPageId page) => _vm.Navigate(page);
 
-    /// <summary>Windows 의 앱 색(밝게/어둡게)을 읽는다. 읽지 못하면 밝게.</summary>
-    internal static bool IsSystemDark()
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            return key?.GetValue("AppsUseLightTheme") is int v && v == 0;
-        }
-        catch { return false; }
-    }
+    /// <summary>지금 입힌 테마가 어두운지.</summary>
+    internal bool DarkTheme { get; private set; }
 
     internal void ApplyTheme(bool? dark = null)
     {
-        _themes.Theme = (dark ?? IsSystemDark()) ? ApplicationTheme.Dark : ApplicationTheme.Light;
+        DarkTheme = dark ?? Core.AppTheme.IsSystemDark();
+        _themes.Theme = DarkTheme ? ApplicationTheme.Dark : ApplicationTheme.Light;
         // 그림(WinForms 컨트롤)은 WPF 리소스를 스스로 따라 바꾸지 못하므로 색을 다시 맞춰 준다.
         if (RootGrid != null) foreach (var view in Descendants<PositionPanelView>(RootGrid)) view.ReapplyTheme();
+        ApplyWindowFrame();
+    }
+
+    /// <summary>
+    /// 제목 표시줄과 Mica 배경의 밝기를 테마에 맞춘다. 리소스(글자색)만 바꾸면 Mica 는 밝은 채로 남아
+    /// 어두운 테마에서 흰 글자가 밝은 배경 위에 그려진다. 창 핸들이 생긴 뒤에만 할 수 있으므로 SourceInitialized 에서도 부른다.
+    /// </summary>
+    private void ApplyWindowFrame()
+    {
+        var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        Native.WinFormsTheme.SetDarkTitleBar(hwnd, DarkTheme);
+        if (WindowBackdropType != Wpf.Ui.Controls.WindowBackdropType.None)
+            WindowBackgroundManager.UpdateBackground(this, DarkTheme ? ApplicationTheme.Dark : ApplicationTheme.Light, WindowBackdropType);
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        ApplyWindowFrame();
     }
 
     private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
     {
-        if (e.Category is UserPreferenceCategory.General or UserPreferenceCategory.Color or UserPreferenceCategory.VisualStyle)
+        if (Core.AppTheme.MayChangeTheme(e.Category))
             Dispatcher.BeginInvoke(() => ApplyTheme());
     }
 

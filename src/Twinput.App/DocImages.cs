@@ -122,6 +122,7 @@ internal static class DocImages
     private static void UpdateImage(string path)
     {
         var form = new UpdateForm("0.2.0", "0.1.0", SampleNotes, (_, _) => Task.CompletedTask);
+        form.ApplyTheme(false);   // 문서 이미지는 이 PC 의 테마와 상관없이 밝게
         CaptureForm(form, path);
     }
 
@@ -135,6 +136,7 @@ internal static class DocImages
             open, new ToolStripMenuItem(L.T("Tray_PauseItem")), new ToolStripMenuItem(L.T("Menu_PairPhone")),
             new ToolStripSeparator(), new ToolStripMenuItem(L.T("Menu_Exit")),
         });
+        Native.WinFormsTheme.Apply(strip, false);   // 실제 메뉴와 같은 색 (밝게)
         strip.CreateControl();
         strip.Size = strip.PreferredSize;
         using var inner = new Bitmap(strip.Width, strip.Height);

@@ -80,7 +80,8 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
         _exitItem.Click += (_, _) => ExitApp();
         var strip = new ContextMenuStrip();
         strip.Items.AddRange(new ToolStripItem[] { _openItem, _pauseItem, _pairItem, new ToolStripSeparator(), _exitItem });
-        strip.Opening += (_, _) => ApplyTrayLanguage();   // 열 때마다 현재 상태(일시 정지 체크, 페어링 가능 여부)를 다시 읽는다
+        // 열 때마다 현재 상태(일시 정지 체크, 페어링 가능 여부)와 Windows 의 라이트·다크를 다시 읽는다
+        strip.Opening += (_, _) => { ApplyTrayLanguage(); WinFormsTheme.Apply(strip, AppTheme.IsSystemDark()); };
         if (_link is FakePhoneLink fake) AddFakeMenu(strip, fake);
         _tray.ContextMenuStrip = strip;
         ApplyTrayLanguage();
@@ -107,6 +108,8 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
         _tray.Visible = true;
         RefreshTray();
         Microsoft.Win32.SystemEvents.SessionEnding += OnSessionEnding;
+        // Windows 의 라이트·다크가 바뀌면 열려 있는 업데이트 창도 바로 바꾼다 (설정 창은 스스로, 메뉴는 열 때마다 따른다).
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
         _notifyTimer.Tick += (_, _) => CheckNotify();
         _notifyTimer.Start();
@@ -496,6 +499,7 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
         if (_shutdown) return;
         _shutdown = true;
         try { Microsoft.Win32.SystemEvents.SessionEnding -= OnSessionEnding; } catch { }
+        try { Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged; } catch { }
         try { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; _displayTimer.Stop(); } catch { }
         try { _settingsWindow?.Close(); _settingsVm.Dispose(); } catch { }
         try { _controller.EmergencyExit(); } catch { }
@@ -506,6 +510,11 @@ internal sealed class TrayApp : ApplicationContext, ISettingsHost
         try { _tray.Visible = false; _tray.Dispose(); } catch { }
         Logger.Info("종료");
         Logger.Flush();
+    }
+
+    private void OnUserPreferenceChanged(object? sender, Microsoft.Win32.UserPreferenceChangedEventArgs e)
+    {
+        if (AppTheme.MayChangeTheme(e.Category)) PostUi(() => _updates.ApplyTheme(AppTheme.IsSystemDark()));
     }
 
     /// <summary>Windows 로그오프·종료. 트레이 종료와 같이 처리한다.</summary>

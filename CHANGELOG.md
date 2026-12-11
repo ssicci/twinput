@@ -3,6 +3,16 @@
 Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `---` line and the Korean notes. `## [Unreleased]` collects the changes for the next release; `scripts/release.ps1 X.Y.Z` renames it to the new version and date. The app's update window (current language only) and the GitHub release notes show the entry as written (the app UI is available in Korean and English).
 버전마다 `## [X.Y.Z] - 날짜` 항목을 두고, 영문 설명 다음에 `---` 줄과 한글 설명을 씁니다. `## [Unreleased]`에는 다음 릴리스의 변경 내용을 모아 두고, `scripts/release.ps1 X.Y.Z`가 이를 새 버전과 날짜로 바꿉니다. 업데이트 창에는 현재 언어 부분만, GitHub 릴리스 노트에는 이 내용이 그대로 나옵니다.
 
+## [Unreleased]
+
+### Fixed
+- **Dark mode.** With Windows set to the dark app mode, the settings window showed white text on a light background and was hard to read. The settings window, the update window and the right-click menu now follow Windows light/dark, including the title bar, and switch right away when you change the Windows setting.
+
+---
+
+### 수정
+- **어두운 테마.** Windows 앱 모드를 어둡게 해 두면 설정 창이 밝은 배경 위에 흰 글자로 나와 읽기 어려웠습니다. 이제 설정 창, 업데이트 창, 오른쪽 클릭 메뉴가 제목 표시줄까지 Windows의 밝게/어둡게 설정을 따르고, 설정을 바꾸면 바로 바뀝니다.
+
 ## [0.17.0] - 2026-12-09
 
 This release carries dongle firmware 0.6.0. For an ESP32-S3-Zero dongle the only change is that it now reports its chip type, so updating is optional.

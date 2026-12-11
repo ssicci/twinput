@@ -128,6 +128,39 @@ public sealed class SettingsWindowTests : IDisposable
         });
     }
 
+    /// <summary>
+    /// 어두운 Windows 에서 창을 열면 제목 표시줄과 Mica 배경도 어두워야 한다. 리소스만 어둡게 바꾸고 Mica 를 밝게 두면
+    /// 흰 글자가 밝은 배경 위에 그려져 거의 읽을 수 없다 (실제로 나온 버그). 창을 띄우기 전에 테마를 정하는 실제 순서대로 확인한다.
+    /// </summary>
+    [Fact]
+    public void DarkThemeAlsoDarkensTheTitleBarAndMicaOfTheShownWindow()
+    {
+        Sta(() =>
+        {
+            using var vm = new SettingsViewModel(NewHost());
+            var window = new SettingsWindow(vm) { Left = -20000, Top = -20000, WindowStartupLocation = System.Windows.WindowStartupLocation.Manual };
+            window.ApplyTheme(dark: true);   // 생성자에서 Windows 설정을 읽는 것과 같은 시점 (창 핸들이 생기기 전)
+            window.Show();
+            Pump();
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+            Assert.Equal(1, ImmersiveDarkMode(hwnd));
+            window.ApplyTheme(dark: false);   // Windows 를 밝게 바꾸면 창이 열린 채로 따라온다
+            Assert.Equal(0, ImmersiveDarkMode(hwnd));
+            window.ApplyTheme(dark: true);
+            Assert.Equal(1, ImmersiveDarkMode(hwnd));
+            window.Close();
+        });
+    }
+
+    internal static int ImmersiveDarkMode(IntPtr hwnd)
+    {
+        Assert.Equal(0, DwmGetWindowAttribute(hwnd, 20, out int value, sizeof(int)));
+        return value;
+    }
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
+
     private static uint Sample(System.Windows.Media.Imaging.BitmapSource bmp)
     {
         var px = new byte[4];

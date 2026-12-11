@@ -35,10 +35,10 @@ Terms follow `CONTEXT.md`. A `CONTEXT.md` in a parent folder, if any, does not a
 | `src/Twinput.Contracts/` | Management session | The contract between the two modules. Other sessions must not edit it |
 | `src/Twinput.Phone/`, `tests/Twinput.Phone.Tests/`, `spike/`, `tools/` (except the items below), `docs/phase0.md` | Phone engine session (Opus) | ADB, scrcpy server, UHID, phone cursor tracking |
 | `src/Twinput.Mcp/`, `tests/Twinput.Mcp.Tests/` | Phone engine session (Opus) | Prototype MCP server that lets an AI assistant see and operate the phone over adb |
-| `src/Twinput.App/`, `tests/Twinput.App.Tests/` | Windows input app session (Sonnet) | Hooks, edge detection, HID conversion, tray UI, update UI |
+| `src/Twinput.App/`, `tests/Twinput.App.Tests/` | Windows input app session (Opus) | Hooks, edge detection, HID conversion, tray UI, update UI |
 | `android/`, `docs/companion.md` | Phone companion app session (Opus) | Android app (Kotlin), its build and signing setup |
 | `firmware/`, `docs/dongle.md` | Dongle firmware session (Opus) | ESP32-S3-Zero firmware (BLE keyboard + mouse), its build and flashing. It runs on another PC where the board is plugged in, so with the user's approval it pushes its own paths to the `dongle-firmware` branch (decided by the user 2026-11-30); the management session merges it |
-| `.github/`, `scripts/`, `Directory.Build.props`, `CHANGELOG.md`, `README.md`, `README.ko.md`, `THIRD-PARTY-NOTICES.md`, `docs/images/`, `tools/*.ps1`, `tools/versions.json` | Windows input app session (Sonnet) | Installer, release automation, documentation |
+| `.github/`, `scripts/`, `Directory.Build.props`, `CHANGELOG.md`, `README.md`, `README.ko.md`, `THIRD-PARTY-NOTICES.md`, `docs/images/`, `tools/*.ps1`, `tools/versions.json` | Windows input app session (Opus) | Installer, release automation, documentation |
 
 ## Rules for every session
 
