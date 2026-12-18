@@ -155,20 +155,96 @@ public sealed class PhoneTools
         => Run(() => _phone.ScrollAsync(direction, amount, index, display, include_image, ct), ct);
 
     [McpServerTool(Name = "phone_type", Destructive = true, OpenWorld = true)]
-    [Description("Type text into the focused field, exactly as given, whatever keyboard language is active: all text " +
-                 "(Korean, English, emoji) is pasted through the phone clipboard, which is restored afterwards (the phone may " +
-                 "briefly show a 'copied' message). clear replaces what the field holds. Optionally tap an element first and " +
-                 "press Enter after; in chat apps Enter may send the message. The result warns when the field does not show " +
-                 "the typed text." + Confirm)]
+    [Description("Type text into the focused field. mode \"paste\" (default): exactly as given, whatever keyboard " +
+                 "language is active; all text (Korean, English, emoji) is pasted through the phone clipboard, which is " +
+                 "restored afterwards (the phone may briefly show a 'copied' message). mode \"keys\": presses keys on a " +
+                 "hardware keyboard (US key positions; main screen only), for apps that ignore paste such as remote-desktop " +
+                 "apps (Parsec): letters, digits, symbols, Enter, Tab and Hangul (typed as 2-set key positions, so the " +
+                 "receiving side must be in Korean input mode; hangul_toggle presses the Korean/English key (Right Alt, " +
+                 "as on Korean Windows) around Korean parts, assuming English mode at the start). clear replaces what the field holds. Optionally tap an element " +
+                 "first and press Enter after; in chat apps Enter may send the message. The result warns when the field " +
+                 "does not show the typed text." + Confirm)]
     public Task<CallToolResult> PhoneType(
         [Description("The text to type.")] string text,
         [Description("Press Enter after typing (default false).")] bool submit = false,
         [Description("Optional element number to tap (focus) before typing.")] int? index = null,
         [Description("Replace the field's current text (select all first). With an empty text, just empty the field.")] bool clear = false,
+        [Description("\"paste\" (default) or \"keys\" (hardware key presses).")] string mode = "paste",
+        [Description("mode keys only: press the Korean/English key before and after each Korean part (default false).")] bool hangul_toggle = false,
         [Description(DisplayParam)] string? display = null,
         [Description(ImageParam)] bool include_image = false,
         CancellationToken ct = default)
-        => Run(() => _phone.TypeAsync(text, submit, index, display, include_image, ct, clear), ct);
+        => Run(() => _phone.TypeAsync(text, submit, index, display, include_image, ct, clear, mode, hangul_toggle), ct);
+
+    [McpServerTool(Name = "phone_key_combo", Destructive = true, OpenWorld = true)]
+    [Description("Press a key or key combination on a hardware keyboard (main screen), e.g. for a remote-desktop app " +
+                 "(Parsec) or a PC-style app: \"ctrl+c\", \"ctrl+v\", \"ctrl+a\", \"ctrl+l\", \"shift+f10\", \"up\", " +
+                 "\"f5\", \"hangul\" (Korean/English key: Right Alt). Several combos in a row are separated by commas: " +
+                 "\"ctrl+a, delete\". Modifiers: ctrl, shift, alt, win, ralt, rctrl. Keys: letters, digits, symbols, enter, " +
+                 "esc, tab, space, backspace, delete, insert, home, end, pageup, pagedown, up, down, left, right, f1-f12, " +
+                 "menu, capslock, printscreen, hangul, hanja. The phone keeps some keys for itself and they never reach the " +
+                 "app: Esc (Back; in Parsec it ends the remote session), Win combinations, Alt+Tab, Alt+F4. These are " +
+                 "refused unless allow_phone_shortcuts is set; for a remote PC use the mouse or the Explorer address bar " +
+                 "instead. Returns the new element list." + Confirm)]
+    public Task<CallToolResult> PhoneKeyCombo(
+        [Description("Key combo, e.g. \"ctrl+l\"; several separated by commas.")] string keys,
+        [Description("How many times (1-20, default 1).")] int repeat = 1,
+        [Description("Send Esc, Win, Alt+Tab or Alt+F4 anyway, for the phone's own behaviour (default false).")] bool allow_phone_shortcuts = false,
+        [Description(ImageParam)] bool include_image = false,
+        CancellationToken ct = default)
+        => Run(() => _phone.KeyComboAsync(keys, repeat, allow_phone_shortcuts, include_image, ct), ct);
+
+    private const string MouseNote =
+        " Uses a hardware mouse on the main screen, which remote-desktop apps (Parsec) pass on to the remote PC; " +
+        "prefer phone_tap/phone_scroll for ordinary phone apps.";
+
+    [McpServerTool(Name = "phone_mouse_scroll", Destructive = false, OpenWorld = true)]
+    [Description("Turn the mouse wheel at an element or point (default: the middle of the screen). 'down' shows what " +
+                 "is further down; 'left'/'right' scroll sideways. Returns the new element list." + MouseNote)]
+    public Task<CallToolResult> PhoneMouseScroll(
+        [Description("up, down, left or right.")] string direction,
+        [Description("Wheel ticks (1-30, default 3).")] int ticks = 3,
+        [Description("Element number [n] to scroll over.")] int? index = null,
+        [Description("X in screenshot pixels.")] double? x = null,
+        [Description("Y in screenshot pixels.")] double? y = null,
+        [Description(ImageParam)] bool include_image = false,
+        CancellationToken ct = default)
+        => Run(() => _phone.MouseScrollAsync(index, x, y, direction, ticks, include_image, ct), ct);
+
+    [McpServerTool(Name = "phone_mouse_click", Destructive = true, OpenWorld = true)]
+    [Description("Click a mouse button at an element or point: button \"right\" opens a context menu, clicks 2 is a " +
+                 "double click. Returns the new element list." + MouseNote + Confirm)]
+    public Task<CallToolResult> PhoneMouseClick(
+        [Description("Element number [n].")] int? index = null,
+        [Description("X in screenshot pixels.")] double? x = null,
+        [Description("Y in screenshot pixels.")] double? y = null,
+        [Description("left (default), right or middle.")] string button = "left",
+        [Description("1 (default), 2 for a double click, 3 for a triple click.")] int clicks = 1,
+        [Description(ImageParam)] bool include_image = false,
+        CancellationToken ct = default)
+        => Run(() => _phone.MouseClickAsync(index, x, y, button, clicks, include_image, ct), ct);
+
+    [McpServerTool(Name = "phone_mouse_drag", Destructive = true, OpenWorld = true)]
+    [Description("Hold a mouse button and drag from one point to another (screenshot pixels), e.g. a scroll bar, a " +
+                 "window or a text selection. Returns the new element list." + MouseNote + Confirm)]
+    public Task<CallToolResult> PhoneMouseDrag(
+        [Description("Start X.")] double x1, [Description("Start Y.")] double y1,
+        [Description("End X.")] double x2, [Description("End Y.")] double y2,
+        [Description("left (default), right or middle.")] string button = "left",
+        [Description(ImageParam)] bool include_image = false,
+        CancellationToken ct = default)
+        => Run(() => _phone.MouseDragAsync(x1, y1, x2, y2, button, include_image, ct), ct);
+
+    [McpServerTool(Name = "phone_mouse_move", Destructive = false, OpenWorld = true)]
+    [Description("Move the mouse pointer to an element or point without clicking (hover), e.g. to show a tooltip or " +
+                 "a hidden toolbar. Returns the new element list." + MouseNote)]
+    public Task<CallToolResult> PhoneMouseMove(
+        [Description("Element number [n].")] int? index = null,
+        [Description("X in screenshot pixels.")] double? x = null,
+        [Description("Y in screenshot pixels.")] double? y = null,
+        [Description(ImageParam)] bool include_image = false,
+        CancellationToken ct = default)
+        => Run(() => _phone.MouseMoveAsync(index, x, y, include_image, ct), ct);
 
     [McpServerTool(Name = "phone_key", Destructive = false, OpenWorld = true)]
     [Description("Press a key: back, home, recents, enter, delete (backspace: removes the character before the cursor; " +

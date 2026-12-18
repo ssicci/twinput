@@ -15,8 +15,10 @@ namespace Twinput.Mcp;
 ///
 /// It runs next to the Twinput tray app's own scrcpy server because nothing is shared: its own scid (so its own
 /// abstract socket and adb forward port) and its own jar path on the phone. scrcpy-server deletes its jar right after
-/// starting, so pushing to the tray app's path while that app starts could break it. No UHID devices are created and
-/// clipboard auto-sync is off.
+/// starting, so pushing to the tray app's path while that app starts could break it. Clipboard auto-sync is off.
+/// - <b>Mouse and keyboard</b> (<see cref="InputAsync"/>): UHID devices of its own, created on first use and removed
+///   again after <see cref="DeviceIdle"/> without input (a connected hardware keyboard hides the phone's on-screen
+///   keyboard, so it must not stay around). UHID ids are per connection, so the tray app's devices are not touched.
 /// </summary>
 internal sealed class ScrcpyChannel(Adb adb, string serverPath, Action<string> log, (int W, int H, int Dpi)? virtualDisplay, bool stayAwake = false) : IAsyncDisposable
 {
@@ -73,6 +75,93 @@ internal sealed class ScrcpyChannel(Adb adb, string serverPath, Action<string> l
     /// Pastes <paramref name="text"/> into the focused field of this channel's display through the phone clipboard,
     /// which is restored afterwards when <paramref name="restoreClipboard"/> is set.
     /// </summary>
+    /// <summary>One UHID report and the pause after it.</summary>
+    public readonly record struct InputStep(ushort Device, byte[] Report, int PauseMs = 0);
+
+    /// <summary>How long the UHID mouse and keyboard stay after the last input.</summary>
+    public static TimeSpan DeviceIdle { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Wait after creating a UHID device: the phone drops reports sent before it has added the device.</summary>
+    private const int CreateSettleMs = 350;
+
+    private bool _keyboard, _mouse;
+    private int _idleVersion;
+
+    /// <summary>
+    /// Sends UHID reports in order (main display only: hardware input goes to the focused display). Creates the
+    /// mouse or keyboard first when needed. The pauses are bounded by the tool budget.
+    /// </summary>
+    public async Task InputAsync(IReadOnlyList<InputStep> steps, CancellationToken ct)
+    {
+        var wait = Budget.Cap(TimeSpan.FromSeconds(2));
+        if (!await _gate.WaitAsync(wait, ct).ConfigureAwait(false))
+            throw new StepTimeoutException("waiting for the input channel", wait);
+        try
+        {
+            if (!IsReady) throw new PhoneException("The input channel is not running; call the tool again.");
+            var token = Budget.Link(ct, out var owned);
+            using var _ = owned;
+            bool created = false;
+            if (!_keyboard && steps.Any(s => s.Device == HidInput.KeyboardId))
+            {
+                await _control!.WriteAsync(ScrcpyMessages.UhidCreate(HidInput.KeyboardId, "Twinput AI keyboard", HidInput.KeyboardDescriptor), token).ConfigureAwait(false);
+                _keyboard = created = true;
+            }
+            if (!_mouse && steps.Any(s => s.Device == HidInput.MouseId))
+            {
+                await _control!.WriteAsync(ScrcpyMessages.UhidCreate(HidInput.MouseId, "Twinput AI mouse", HidInput.MouseDescriptor), token).ConfigureAwait(false);
+                _mouse = created = true;
+            }
+            if (created) await Budget.Delay(CreateSettleMs, token).ConfigureAwait(false);
+            foreach (var step in steps)
+            {
+                await _control!.WriteAsync(ScrcpyMessages.UhidInput(step.Device, step.Report), token).ConfigureAwait(false);
+                if (step.PauseMs > 0) await Budget.Delay(step.PauseMs, token).ConfigureAwait(false);
+            }
+            await _control!.FlushAsync(token).ConfigureAwait(false);
+            ScheduleIdleRemoval();
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new StepTimeoutException("mouse/keyboard input", TimeSpan.Zero);
+        }
+        catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException)
+        {
+            await StopAsync().ConfigureAwait(false);
+            throw new PhoneException("mouse/keyboard input channel failed: " + e.Message);
+        }
+        finally { _gate.Release(); }
+    }
+
+    private void ScheduleIdleRemoval()
+    {
+        int version = ++_idleVersion;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(DeviceIdle).ConfigureAwait(false);
+            if (version != _idleVersion) return;
+            await _gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (version != _idleVersion || _control == null) return;
+                // Release anything still held before removing the devices.
+                if (_keyboard)
+                {
+                    await _control.WriteAsync(ScrcpyMessages.UhidInput(HidInput.KeyboardId, HidInput.Keyboard(0))).ConfigureAwait(false);
+                    await _control.WriteAsync(ScrcpyMessages.UhidDestroy(HidInput.KeyboardId)).ConfigureAwait(false);
+                }
+                if (_mouse)
+                {
+                    await _control.WriteAsync(ScrcpyMessages.UhidInput(HidInput.MouseId, HidInput.Mouse(0, 0))).ConfigureAwait(false);
+                    await _control.WriteAsync(ScrcpyMessages.UhidDestroy(HidInput.MouseId)).ConfigureAwait(false);
+                }
+                _keyboard = _mouse = false;
+            }
+            catch (Exception e) { log("removing UHID devices failed: " + e.Message); }
+            finally { _gate.Release(); }
+        });
+    }
+
     public async Task<string> TypeAsync(string text, bool restoreClipboard, CancellationToken ct)
     {
         if (!await _gate.WaitAsync(Budget.Cap(TimeSpan.FromSeconds(2)), ct).ConfigureAwait(false))
@@ -237,6 +326,7 @@ internal sealed class ScrcpyChannel(Adb adb, string serverPath, Action<string> l
             try { d?.Dispose(); } catch { }
         _control = null;
         _controlTcp = _videoTcp = null;
+        _keyboard = _mouse = false; // the server removes its UHID devices when it ends
         DisplayId = null;
         Adb.TryKill(_server); // closing the adb shell ends the server; vd_destroy_content closes the AI display's apps
         _server = null;

@@ -236,4 +236,42 @@ internal static partial class PhoneParsers
 
     [GeneratedRegex(@"^\s([*-])\s(.+?)\s+([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)\s*$")]
     private static partial Regex AppLineRegex();
+
+    /// <summary>Where the mouse cursor is, from <see cref="PhoneSession.PointerCommand"/> output.</summary>
+    public readonly record struct PointerInfo(double X, double Y, int Width, int Height);
+
+    /// <summary>
+    /// The cursor position of the input device named <paramref name="deviceName"/> in screen coordinates, or null when
+    /// it has no hover position yet. The hover position is in the display's natural (unrotated) orientation, so it is
+    /// turned with the cursor viewport's orientation. Fold7 inner screen, orientation 1, 2184x1968: a cursor pushed to
+    /// the top-left corner reads (1968, 0).
+    /// </summary>
+    public static PointerInfo? ParsePointer(string text, string deviceName)
+    {
+        var dev = Regex.Match(text, @"Device (\d+): " + Regex.Escape(deviceName) + @"\s*$", RegexOptions.Multiline);
+        var vp = CursorViewportRegex().Match(text);
+        if (!dev.Success || !vp.Success) return null;
+        // While a button is held the mouse is listed under touchingPointers (its hover entry may be stale then).
+        string prefix = @"DeviceId\(" + dev.Groups[1].Value + @"\):\[[^\n]*?";
+        const string at = @"Pointers=\[Pointer\(id=\d+, MOUSE\) at \((-?[\d.]+), (-?[\d.]+)\)";
+        var hover = Regex.Match(text, prefix + "touching" + at);
+        if (!hover.Success) hover = Regex.Match(text, prefix + "hovering" + at);
+        if (!hover.Success) return null;
+        int orientation = int.Parse(vp.Groups[1].Value, CultureInfo.InvariantCulture);
+        int w = int.Parse(vp.Groups[4].Value, CultureInfo.InvariantCulture) - int.Parse(vp.Groups[2].Value, CultureInfo.InvariantCulture);
+        int h = int.Parse(vp.Groups[5].Value, CultureInfo.InvariantCulture) - int.Parse(vp.Groups[3].Value, CultureInfo.InvariantCulture);
+        double x = double.Parse(hover.Groups[1].Value, CultureInfo.InvariantCulture);
+        double y = double.Parse(hover.Groups[2].Value, CultureInfo.InvariantCulture);
+        var (sx, sy) = orientation switch
+        {
+            1 => (y, h - x),
+            2 => (w - x, h - y),
+            3 => (w - y, x),
+            _ => (x, y),
+        };
+        return new PointerInfo(sx, sy, w, h);
+    }
+
+    [GeneratedRegex(@"MouseCursorController:\s*\n\s*viewport: Viewport \w+: displayId=0,.*?orientation=(\d).*?logicalFrame=\[(-?\d+), (-?\d+), (-?\d+), (-?\d+)\]")]
+    private static partial Regex CursorViewportRegex();
 }

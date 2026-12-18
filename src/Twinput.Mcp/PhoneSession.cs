@@ -21,7 +21,7 @@ internal sealed record ScreenState(int DeviceWidth, int DeviceHeight, double Sca
 /// the caller's 5-second <see cref="Budget"/>: each step is capped by what is left, and when a step runs out the
 /// result carries what was gathered so far plus a note saying what timed out.
 /// </summary>
-public sealed class PhoneSession : IAsyncDisposable
+public sealed partial class PhoneSession : IAsyncDisposable
 {
     public McpConfig Config { get; }
     public string ConfigSource { get; }
@@ -447,28 +447,59 @@ public sealed class PhoneSession : IAsyncDisposable
             return $"Scrolled {direction}.";
         });
 
-    public Task<PhoneResult> TypeAsync(string text, bool submit, int? index, string? display, bool includeImage, CancellationToken ct, bool clear = false)
-        => ActAsync(display, includeImage, false, ct, async (t, s) =>
+    public Task<PhoneResult> TypeAsync(string text, bool submit, int? index, string? display, bool includeImage, CancellationToken ct,
+        bool clear = false, string mode = "paste", bool hangulToggle = false)
+    {
+        bool keys = mode.Trim().ToLowerInvariant() switch
         {
+            "paste" or "" => false,
+            "keys" => true,
+            _ => throw new PhoneException("mode must be \"paste\" or \"keys\"."),
+        };
+        return ActAsync(keys ? "main" : display, includeImage, false, ct, async (t, s) =>
+        {
+            if (keys && t.Virtual) throw new PhoneException("mode \"keys\" works on the main screen only.");
             if (index != null)
             {
                 var (dx, dy) = Resolve(s, index, null, null);
                 await _adb.ShellAsync($"{t.Input}tap {dx} {dy}", ct, 1.5, "tap before typing").ConfigureAwait(false);
                 await Budget.Delay(300, ct).ConfigureAwait(false);
             }
+            var kb = keys ? await InputChannelAsync(t, ct).ConfigureAwait(false) : null;
             if (clear)
             {
-                // Select all (Ctrl+A); the paste then replaces the selection. With nothing to type, delete it instead.
-                await _adb.ShellAsync(TextInput.ClearCommand(t.Input, text.Length == 0), ct, 1.5, "select all").ConfigureAwait(false);
+                // Select all (Ctrl+A); the typed text then replaces the selection. With nothing to type, delete it instead.
+                if (kb != null)
+                {
+                    var steps = HidInput.Press(HidInput.ParseCombo("ctrl+a"))
+                        .Concat(text.Length == 0 ? HidInput.Press(HidInput.ParseCombo("backspace")) : [])
+                        .Select(r => new ScrcpyChannel.InputStep(HidInput.KeyboardId, r, 25)).ToList();
+                    await kb.InputAsync(steps, ct).ConfigureAwait(false);
+                }
+                else await _adb.ShellAsync(TextInput.ClearCommand(t.Input, text.Length == 0), ct, 1.5, "select all").ConfigureAwait(false);
                 await Budget.Delay(150, ct).ConfigureAwait(false);
             }
             string how = "";
-            if (text.Length > 0) how = await (await TextChannelAsync(t, ct).ConfigureAwait(false)).TypeAsync(text, Config.RestoreClipboard, ct).ConfigureAwait(false);
-            if (submit) await _adb.ShellAsync($"{t.Input}keyevent KEYCODE_ENTER", ct, 1.5, "enter").ConfigureAwait(false);
-            return $"{(clear ? "Cleared the field and typed" : "Typed")} {text.Length} characters{(how.Length > 0 ? $" ({how})" : "")}{(submit ? " and pressed Enter" : "")}.";
+            if (text.Length > 0)
+                how = kb != null
+                    ? await TypeKeysAsync(kb, text, hangulToggle, ct).ConfigureAwait(false)
+                    : await (await TextChannelAsync(t, ct).ConfigureAwait(false)).TypeAsync(text, Config.RestoreClipboard, ct).ConfigureAwait(false);
+            bool complete = !how.StartsWith("only", StringComparison.Ordinal);
+            if (submit && complete)
+            {
+                if (kb != null)
+                    await kb.InputAsync([.. HidInput.Press(HidInput.ParseCombo("enter")).Select(r => new ScrcpyChannel.InputStep(HidInput.KeyboardId, r, 25))], ct).ConfigureAwait(false);
+                else await _adb.ShellAsync($"{t.Input}keyevent KEYCODE_ENTER", ct, 1.5, "enter").ConfigureAwait(false);
+            }
+            return $"{(clear ? "Cleared the field and typed" : "Typed")} {text.Length} characters{(how.Length > 0 ? $" ({how})" : "")}{(submit && complete ? " and pressed Enter" : submit ? "; Enter was not pressed" : "")}.";
         }, check: submit ? null : items => TextInput.Check(items, text, clear));
+    }
 
-    public static readonly IReadOnlyDictionary<string, string> Keys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    /// <summary>Input device ids, the mouse cursor's viewport (orientation) and the hovering mouse positions.</summary>
+    internal const string PointerCommand =
+        "dumpsys input | grep -E -A1 'Device [0-9]+: Twinput AI mouse|MouseCursorController:|Pointers=\\[Pointer' | head -40";
+
+    public static readonly IReadOnlyDictionary<string, string> Keys =new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
         ["back"] = "KEYCODE_BACK", ["home"] = "KEYCODE_HOME", ["recents"] = "KEYCODE_APP_SWITCH",
         ["wake"] = "KEYCODE_WAKEUP", ["sleep"] = "KEYCODE_SLEEP", ["power"] = "KEYCODE_POWER",
@@ -646,7 +677,10 @@ public sealed class PhoneSession : IAsyncDisposable
             ? $"open (display {v}, app {state.TopPackage(v) ?? "none"})"
             : "not created yet (created on first use)").Append('\n');
         sb.Append($"Tools act on: {_current}\n");
-        sb.Append($"Typing: {(_serverPath != null ? "all text by clipboard paste" : "unavailable (scrcpy-server missing)")}\n");
+        sb.Append("Typing: ").Append(_serverPath != null
+            ? "phone_type pastes text through the clipboard (default mode \"paste\"); mode \"keys\" and phone_key_combo press keys on a hardware keyboard (main screen only)"
+            : "unavailable (scrcpy-server missing)").Append('\n');
+        sb.Append("Mouse: ").Append(_serverPath != null ? "phone_mouse_* tools use a hardware mouse (main screen only)" : "unavailable (scrcpy-server missing)").Append('\n');
         return new PhoneResult(sb.ToString());
     }, ct);
 

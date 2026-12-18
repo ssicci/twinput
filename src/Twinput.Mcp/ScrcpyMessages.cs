@@ -33,6 +33,39 @@ internal static class ScrcpyMessages
         return buf;
     }
 
+    public const byte TypeUhidCreate = 12;
+    public const byte TypeUhidInput = 13;
+    public const byte TypeUhidDestroy = 14;
+
+    /// <summary>type(1) id(2) vendor(2) product(2) nameLen(1) name(ascii) descLen(2) desc</summary>
+    public static byte[] UhidCreate(ushort id, string name, ReadOnlySpan<byte> descriptor)
+    {
+        byte[] n = Encoding.ASCII.GetBytes(name.Length > 127 ? name[..127] : name);
+        var buf = new byte[10 + n.Length + descriptor.Length];
+        buf[0] = TypeUhidCreate;
+        BinaryPrimitives.WriteUInt16BigEndian(buf.AsSpan(1), id);
+        // vendor 0 / product 0: the phone then uses its generic key layout (Generic.kl) for the keyboard.
+        buf[7] = (byte)n.Length;
+        n.CopyTo(buf, 8);
+        BinaryPrimitives.WriteUInt16BigEndian(buf.AsSpan(8 + n.Length), (ushort)descriptor.Length);
+        descriptor.CopyTo(buf.AsSpan(10 + n.Length));
+        return buf;
+    }
+
+    /// <summary>type(1) id(2) size(2) data</summary>
+    public static byte[] UhidInput(ushort id, ReadOnlySpan<byte> report)
+    {
+        var buf = new byte[5 + report.Length];
+        buf[0] = TypeUhidInput;
+        BinaryPrimitives.WriteUInt16BigEndian(buf.AsSpan(1), id);
+        BinaryPrimitives.WriteUInt16BigEndian(buf.AsSpan(3), (ushort)report.Length);
+        report.CopyTo(buf.AsSpan(5));
+        return buf;
+    }
+
+    /// <summary>type(1) id(2)</summary>
+    public static byte[] UhidDestroy(ushort id) => [TypeUhidDestroy, (byte)(id >> 8), (byte)id];
+
     /// <summary>type(1) copy_key(1); copy_key 0 = none (just read the current clipboard).</summary>
     public static byte[] GetClipboard() => [TypeGetClipboard, 0];
 
