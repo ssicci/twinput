@@ -31,8 +31,8 @@ public sealed class PhoneTools
         "For status questions (battery, charging, Wi-Fi, Bluetooth, airplane mode, volume, screen) answer from " +
         "phone_status instead of opening screens. When an app opens with the user's own dialog, tab or unfinished work " +
         "on it, do not close or dismiss it; work in a new tab or a new screen where you can, or ask the user. " +
-        "If a result says the phone is locked or its screen is off, stop and tell the user: they must unlock the phone " +
-        "themselves; never try to unlock it and never report the step as done. If the screen did not change after an " +
+        "If a result says the lock screen asks for a PIN, pattern or password, tell the user; never enter one. " +
+        "If the screen did not change after an " +
         "action, do not repeat the same action; tell the user what you tried and what you see. " +
         "At the end, report what you did and what the screen showed.";
 

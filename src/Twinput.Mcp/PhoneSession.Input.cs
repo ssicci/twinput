@@ -87,7 +87,7 @@ public sealed partial class PhoneSession
             : "";
 
     public Task<PhoneResult> MouseMoveAsync(int? index, double? x, double? y, bool includeImage, CancellationToken ct)
-        => ActAsync("main", includeImage, false, ct, async (t, s) =>
+        => ActAsync("main", includeImage, ct, async (t, s) =>
         {
             var ch = await InputChannelAsync(t, ct).ConfigureAwait(false);
             var (dx, dy) = Resolve(s, index, x, y);
@@ -96,7 +96,7 @@ public sealed partial class PhoneSession
         });
 
     public Task<PhoneResult> MouseClickAsync(int? index, double? x, double? y, string button, int clicks, bool includeImage, CancellationToken ct)
-        => ActAsync("main", includeImage, false, ct, async (t, s) =>
+        => ActAsync("main", includeImage, ct, async (t, s) =>
         {
             var b = ParseButton(button);
             clicks = Math.Clamp(clicks, 1, 3);
@@ -115,7 +115,7 @@ public sealed partial class PhoneSession
         });
 
     public Task<PhoneResult> MouseDragAsync(double x1, double y1, double x2, double y2, string button, bool includeImage, CancellationToken ct)
-        => ActAsync("main", includeImage, false, ct, async (t, s) =>
+        => ActAsync("main", includeImage, ct, async (t, s) =>
         {
             var b = ParseButton(button);
             var ch = await InputChannelAsync(t, ct).ConfigureAwait(false);
@@ -161,7 +161,7 @@ public sealed partial class PhoneSession
     }
 
     public Task<PhoneResult> MouseScrollAsync(int? index, double? x, double? y, string direction, int ticks, bool includeImage, CancellationToken ct)
-        => ActAsync("main", includeImage, false, ct, async (t, s) =>
+        => ActAsync("main", includeImage, ct, async (t, s) =>
         {
             ticks = Math.Clamp(ticks, 1, 30);
             var (wheel, pan) = direction.Trim().ToLowerInvariant() switch
@@ -190,7 +190,7 @@ public sealed partial class PhoneSession
             for (int i = 0; i < strokes.Count; i++)
                 if (HidInput.TakenByPhone(strokes[i]) is string why)
                     throw new PhoneException($"Not sent: \"{parts[i]}\" would act on the phone, not on the app: {why}. " + PhoneShortcutHelp);
-        return ActAsync("main", includeImage, false, ct, async (t, s) =>
+        return ActAsync("main", includeImage, ct, async (t, s) =>
         {
             repeat = Math.Clamp(repeat, 1, 20);
             var ch = await InputChannelAsync(t, ct).ConfigureAwait(false);
@@ -256,4 +256,127 @@ public sealed partial class PhoneSession
         "middle" => HidInput.Buttons.Middle,
         _ => throw new PhoneException("button must be left, right or middle."),
     };
+
+    // ---------------- waking the main screen ----------------
+
+    /// <summary>
+    /// The key the hardware keyboard presses to wake a dark screen. A key from an external keyboard wakes the phone
+    /// like a person tapping the keyboard. Overridable with TWINPUT_MCP_WAKE_KEY (a phone_key_combo name) for tests.
+    /// </summary>
+    internal static HidInput.Stroke WakeStroke =>
+        HidInput.ParseCombo(Environment.GetEnvironmentVariable("TWINPUT_MCP_WAKE_KEY") is { Length: > 0 } k ? k : "shift");
+
+    /// <summary>Lines that tell whether getting past the lock screen needs a credential, and which kind is set.</summary>
+    private const string LockLines = "dumpsys trust | grep -m1 deviceLocked=; dumpsys lock_settings | grep -m1 CredentialType";
+
+    /// <summary>Screen on/off and lock screen; with <paramref name="withLock"/> also the lock lines, in the same adb call.</summary>
+    private async Task<(PhoneState State, string Text)> ScreenReadAsync(PhoneState s, bool withLock, CancellationToken ct)
+    {
+        string text = await _adb.ShellAsync(PhoneState.ScreenCommand + (withLock ? "; " + LockLines : ""), ct, 1.5, "screen state").ConfigureAwait(false);
+        return (s.WithScreen(text), text);
+    }
+
+    private Task<string> TouchSwipeUpAsync(int w, int h, CancellationToken ct)
+        => _adb.ShellAsync($"input swipe {w / 2} {(int)(h * 0.8)} {w / 2} {(int)(h * 0.3)} 250", ct, 1.5, "swipe lock screen");
+
+    /// <summary>
+    /// Whether getting past the lock screen needs a credential, and which kind is set (for the message). Uses the lock
+    /// lines already read with the screen state when there are any.
+    /// </summary>
+    private async Task<(bool Needed, string? Kind)> CredentialNeededAsync(string? lockText, CancellationToken ct)
+    {
+        string text = lockText ?? "";
+        if (lockText == null)
+        {
+            try { text = await _adb.ShellAsync(LockLines, ct, 1.5, "lock type").ConfigureAwait(false); }
+            catch (StepTimeoutException) { }
+        }
+        string? kind = PhoneParsers.ParseCredentialType(text);
+        // Not printed (older Android, or the read timed out): assume a set credential is needed.
+        return (PhoneParsers.ParseDeviceLocked(text) ?? kind != null, kind);
+    }
+
+    internal static string Joined(string? first, string text) => first == null ? text : first + " " + text;
+
+    /// <summary>
+    /// Before an action on the main screen: when the screen is off, wake it with a hardware key press (falling back
+    /// to KEYCODE_WAKEUP); when the lock screen is showing, swipe it away upward with the hardware mouse, as a person
+    /// does. Does nothing when the screen is on and unlocked, so no key reaches an app that is already on screen.
+    /// When a PIN, pattern or password is set, the lock screen stays: that is reported as a fact and the action is
+    /// not done (anything it did would land on the lock screen's keypad). Nothing is ever typed into it.
+    /// Returns the state afterwards and a note of what was done, or null when nothing was needed.
+    /// </summary>
+    private async Task<(PhoneState State, string? Note)> WakeForMainAsync(PhoneState s, CancellationToken ct)
+    {
+        if (s.ScreenNote == null || _serverPath == null) return (s, null);
+        // The hardware keyboard and mouse when the input channel is already running; otherwise (first seconds after the
+        // server starts, or no scrcpy-server) adb's wake key and a touch swipe, so waking never waits out the budget.
+        ScrcpyChannel? ch = _mainText is { IsReady: true } ready ? ready : null;
+        if (ch == null) WarmInput();
+        var notes = new List<string>();
+        string? lockText = null; // the lock lines, read together with the screen state after waking
+        if (s.Awake == false)
+        {
+            if (ch != null)
+            {
+                await ch.InputAsync([.. HidInput.Press(WakeStroke).Select(r => new Step(HidInput.KeyboardId, r, 20))], ct).ConfigureAwait(false);
+                await Budget.Delay(250, ct).ConfigureAwait(false);
+                (s, lockText) = await ScreenReadAsync(s, true, ct).ConfigureAwait(false);
+            }
+            if (s.Awake == false)
+            {
+                await _adb.ShellAsync("input keyevent KEYCODE_WAKEUP", ct, 1.5, "wake").ConfigureAwait(false);
+                await Budget.Delay(350, ct).ConfigureAwait(false);
+                (s, lockText) = await ScreenReadAsync(s, true, ct).ConfigureAwait(false);
+            }
+            if (s.Awake == false) throw new PhoneException("The phone's screen is off and did not wake up, so the action was not done.");
+            notes.Add("Woke the screen.");
+        }
+        if (s.KeyguardShowing == true)
+        {
+            // A swipe only helps when no credential is needed (no PIN, or Smart Lock keeps the phone unlocked). When
+            // one is needed the swipe would just raise the PIN pad, and the press could land on one of its keys, so
+            // nothing is touched at all.
+            var (needed, needKind) = await CredentialNeededAsync(lockText, ct).ConfigureAwait(false);
+            if (needed)
+            {
+                string asks = needKind is { } k0 ? $"The lock screen asks for a {k0}" : "The lock screen needs a PIN, pattern or password";
+                throw new PhoneException(string.Join(" ", notes.Append(asks + ", so the action was not done.")));
+            }
+            var (w, h) = s.MainSize ?? (1080, 2160);
+            if (ch != null)
+            {
+                // Open-loop is precise enough for a swipe: corner, then the lower middle, then drag up. The gain
+                // measured for the mouse tools when known, else a typical value (a longer or shorter drag still swipes).
+                double g = _mouseGain > 0 ? _mouseGain : 2.68;
+                await ch.InputAsync([new(HidInput.MouseId, HidInput.Mouse(-HidInput.MaxDelta, -HidInput.MaxDelta), 20),
+                                     new(HidInput.MouseId, HidInput.Mouse(-HidInput.MaxDelta, -HidInput.MaxDelta), 20),
+                                     .. MoveSteps(w / 2.0 / g, h * 0.8 / g, pauseMs: 30),
+                                     new(HidInput.MouseId, HidInput.Mouse(0, 0, HidInput.Buttons.Left), 50),
+                                     .. DragSteps(0, -h * 0.5, g, HidInput.Buttons.Left),
+                                     new(HidInput.MouseId, HidInput.Mouse(0, 0), 0)], ct).ConfigureAwait(false);
+            }
+            else await TouchSwipeUpAsync(w, h, ct).ConfigureAwait(false);
+            await Budget.Delay(250, ct).ConfigureAwait(false);
+            (s, _) = await ScreenReadAsync(s, false, ct).ConfigureAwait(false);
+            if (s.KeyguardShowing == true && ch != null && Budget.Has(TimeSpan.FromSeconds(1.5)))
+            {
+                // The mouse drag did not move this lock screen: a touch swipe, as a finger would.
+                await TouchSwipeUpAsync(w, h, ct).ConfigureAwait(false);
+                await Budget.Delay(250, ct).ConfigureAwait(false);
+                (s, _) = await ScreenReadAsync(s, false, ct).ConfigureAwait(false);
+            }
+            if (s.KeyguardShowing == true)
+            {
+                string asks = needKind is { } k ? $"The lock screen asks for a {k}" : "The lock screen is still showing after a swipe";
+                throw new PhoneException(string.Join(" ", notes.Append(asks + ", so the action was not done.")));
+            }
+            notes.Add("Swiped the lock screen away.");
+        }
+        string done = string.Join(" ", notes);
+        // The action and a first look at the result need about a second; with less, say so instead of acting blind.
+        if (!Budget.Has(TimeSpan.FromSeconds(1.0)))
+            throw new PhoneException(done + " The requested action was not done yet (no time left in this call); call the tool again.");
+        return (s, done);
+    }
 }

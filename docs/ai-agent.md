@@ -113,7 +113,7 @@ The phone reacts to almost everything within 5 seconds, so **every tool call ans
 
 ## Locked phone
 
-When the lock screen is showing or the phone screen is off, every action is refused with: "The phone is locked (or its screen is off). The user must unlock it; do not try to unlock it yourself, and do not report the action as done." `phone_status` and `phone_screen` report the same state, and the server instructions tell the assistant to stop and ask you. Waking the screen (`phone_key wake`) and the volume keys stay allowed.
+Before an action on your screen, the server wakes a dark phone and clears the lock screen by itself, the way you would with Twinput's mouse and keyboard: it presses Shift on the hardware keyboard (falling back to the wake key), then drags the lock screen upward with the hardware mouse. When the screen is already on and no lock screen shows, it sends nothing. If the lock screen is still there after the swipe (it asks for a PIN, pattern or password), the server enters nothing and does not run the action, because a tap there could land on the PIN pad; the result says so as a plain fact. If waking leaves too little of the 5-second budget, the result says the phone is awake and unlocked and the action should be called again. `phone_status` and `phone_screen` report the screen and lock screen state.
 
 ## Call log
 
@@ -129,6 +129,5 @@ The server serializes calls, but the lock is a lease that ends with the call's 5
 - **The assistant's manners.** The server instructions ask it to answer status questions from `phone_status` instead of opening screens. They also ask it to leave your own dialogs, tabs and unfinished work alone, and to use a new tab or screen instead.
 - **Main screen.** With `display: "main"`, a two-pane layout (for example Settings on an unfolded foldable) lists only the focused pane. While a video or animation keeps your screen busy, the element list can be unavailable; the screenshot still works, and the server says why.
 - **What gets closed.** Apps on the hidden screen are closed when the server stops. `phone_show_to_user` first tries to move the app with its current page (`am display move-stack`); when that is refused, it starts the app fresh on your screen.
-- **Not for the assistant.** A locked phone with a PIN or pattern must be unlocked by you.
 - **Coordinates.** Coordinates and element numbers refer to the latest result for that display; after the screen changes, use the new list.
 - USB only. One phone at a time.

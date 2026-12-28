@@ -34,8 +34,17 @@ public class DeviceProbeTests(ITestOutputHelper output)
     public async Task Run_script()
     {
         if (!Enabled || Environment.GetEnvironmentVariable("TWINPUT_DEVICE_SCRIPT") is not { Length: > 0 } script) return;
+        var err = new StringWriter();
+        var oldErr = Console.Error;
+        Console.SetError(TextWriter.Synchronized(err)); // server log and TWINPUT_MCP_TRACE lines
         await using var phone = new PhoneSession();
         var tools = new PhoneTools(phone);
+        try { await RunLines(tools, script); }
+        finally { Console.SetError(oldErr); output.WriteLine(err.ToString()); }
+    }
+
+    private async Task RunLines(PhoneTools tools, string script)
+    {
         foreach (var line in script.Split([';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);

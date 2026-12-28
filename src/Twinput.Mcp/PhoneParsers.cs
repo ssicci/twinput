@@ -274,4 +274,25 @@ internal static partial class PhoneParsers
 
     [GeneratedRegex(@"MouseCursorController:\s*\n\s*viewport: Viewport \w+: displayId=0,.*?orientation=(\d).*?logicalFrame=\[(-?\d+), (-?\d+), (-?\d+), (-?\d+)\]")]
     private static partial Regex CursorViewportRegex();
+
+    /// <summary>
+    /// `dumpsys lock_settings` "CredentialType: PIN" → "PIN", "pattern", "password"; null for none or unknown.
+    /// </summary>
+    /// <summary>
+    /// `dumpsys trust` "deviceLocked=1": a credential is needed to get past the lock screen (0: a swipe is enough,
+    /// either no PIN is set or a trust agent such as Smart Lock keeps the phone unlocked). Null when not printed.
+    /// </summary>
+    public static bool? ParseDeviceLocked(string text)
+    {
+        var m = Regex.Match(text, @"deviceLocked=(\d)");
+        return m.Success ? m.Groups[1].Value != "0" : null;
+    }
+
+    public static string? ParseCredentialType(string text)
+    {
+        var m = Regex.Match(text, @"CredentialType:\s*(\w+)");
+        if (!m.Success) return null;
+        string v = m.Groups[1].Value.ToUpperInvariant();
+        return v.Contains("PIN") ? "PIN" : v.Contains("PATTERN") ? "pattern" : v.Contains("PASSWORD") ? "password" : null;
+    }
 }

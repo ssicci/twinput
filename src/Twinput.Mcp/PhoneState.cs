@@ -20,6 +20,16 @@ internal sealed record PhoneState(
         "dumpsys activity activities | grep -E 'Display #|topResumedActivity'; " +
         "w=$(dumpsys window); echo \"$w\" | grep -m1 mTopFocusedDisplayId; echo \"$w\" | grep -m1 isKeyguardShowing=";
 
+    /// <summary>Only screen on/off and the lock screen (about 0.3 s instead of about 1.2 s for <see cref="Command"/>).</summary>
+    public const string ScreenCommand = "dumpsys power | grep -m1 mWakefulness=; dumpsys window | grep -m1 isKeyguardShowing=";
+
+    /// <summary>This state with screen on/off and lock screen taken from <see cref="ScreenCommand"/> output.</summary>
+    public PhoneState WithScreen(string text) => this with
+    {
+        Awake = PhoneParsers.ParseAwake(text) ?? Awake,
+        KeyguardShowing = PhoneParsers.ParseKeyguardShowing(text) ?? KeyguardShowing,
+    };
+
     public static readonly PhoneState Unknown = new(null, null, null, null, null, [], null);
 
     public static PhoneState Parse(string text) => new(
@@ -31,12 +41,12 @@ internal sealed record PhoneState(
         PhoneParsers.ParseTopActivities(text),
         PhoneParsers.ParseTopFocusedDisplay(text));
 
-    /// <summary>Locked, or screen off: the user has to unlock the phone before anything can be operated.</summary>
+    /// <summary>Lock screen showing, or screen off.</summary>
     public bool Locked => KeyguardShowing == true || Awake == false;
 
     public string? TopPackage(int displayId) => Tops.TryGetValue(displayId, out var t) ? t.Package : null;
 
-    public const string LockedMessage =
-        "The phone is locked (or its screen is off). The user must unlock it; do not try to unlock it yourself, " +
-        "and do not report the action as done.";
+    /// <summary>A plain statement of the screen state when it is off or locked, or null. Facts only: actions still run.</summary>
+    public string? ScreenNote => Awake == false ? "The phone's screen is off."
+        : KeyguardShowing == true ? "The phone's lock screen is showing." : null;
 }

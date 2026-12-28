@@ -32,6 +32,7 @@ public sealed class TimeLimitTests : IDisposable
         echo not a png
         exit /b 0
         :shell
+        echo %4>>"%~dp0shell.log"
         echo %4 | findstr /c:"pkill" >nul && exit /b 0
         echo   mWakefulness=Awake
         echo     mCurrentOrientation=0
@@ -40,6 +41,7 @@ public sealed class TimeLimitTests : IDisposable
         echo     topResumedActivity=ActivityRecord{1 u0 com.example/.Main t5}
         echo   mTopFocusedDisplayId=0
         if defined FAKE_LOCKED (echo     isKeyguardShowing=true) else (echo     isKeyguardShowing=false)
+        if defined FAKE_SECURE (echo  User 0: trustState=UNTRUSTED, trustManaged=1, deviceLocked=1& echo     CredentialType: PIN)
         exit /b 0
         """;
 
@@ -54,6 +56,8 @@ public sealed class TimeLimitTests : IDisposable
         Environment.SetEnvironmentVariable("TWINPUT_MCP_CONFIG", config);
         Environment.SetEnvironmentVariable("TWINPUT_MCP_STATE_DIR", _dir); // keep-awake file and call log stay in the temp folder
         Environment.SetEnvironmentVariable("FAKE_LOCKED", null);
+        Environment.SetEnvironmentVariable("FAKE_SECURE", null);
+        Environment.SetEnvironmentVariable("TWINPUT_MCP_NO_WARMUP", "1");
     }
 
     public void Dispose()
@@ -62,6 +66,7 @@ public sealed class TimeLimitTests : IDisposable
         Environment.SetEnvironmentVariable("TWINPUT_MCP_CONFIG", null);
         Environment.SetEnvironmentVariable("TWINPUT_MCP_STATE_DIR", null);
         Environment.SetEnvironmentVariable("FAKE_LOCKED", null);
+        Environment.SetEnvironmentVariable("FAKE_SECURE", null);
         try { Directory.Delete(_dir, true); } catch { }
     }
 
@@ -100,17 +105,42 @@ public sealed class TimeLimitTests : IDisposable
     }
 
     [Fact]
-    public async Task Locked_phone_refuses_actions_and_says_so()
+    public async Task Lock_screen_is_swiped_away_first_and_a_remaining_one_is_stated_as_a_fact()
     {
+        // The fake phone keeps its lock screen after the swipe (as with a PIN): nothing is typed, the action is not
+        // done, and the result states it plainly without telling anyone to unlock.
         Environment.SetEnvironmentVariable("FAKE_LOCKED", "1");
         await using var phone = new PhoneSession();
         var tools = new PhoneTools(phone);
         var r = await tools.PhoneOpenSettings("battery", display: "main");
         Assert.True(r.IsError);
-        Assert.Contains("locked", Text(r));
-        Assert.Contains("must unlock", Text(r));
-        var wake = await tools.PhoneKey("wake", display: "main"); // waking the screen stays allowed
+        Assert.Contains("lock screen is still showing after a swipe, so the action was not done", Text(r));
+        Assert.DoesNotContain("unlock", Text(r));
+        var wake = await tools.PhoneKey("wake", display: "main"); // phone-wide keys act as they are
         Assert.Contains("Pressed wake", Text(wake));
+    }
+
+    [Fact]
+    public async Task Lock_screen_that_needs_a_PIN_is_not_touched_at_all()
+    {
+        // deviceLocked=1: a swipe would only raise the PIN pad, and the press could land on one of its keys. So no
+        // swipe, no tap, no key: the action is not done and the result names what the lock screen asks for.
+        Environment.SetEnvironmentVariable("FAKE_LOCKED", "1");
+        Environment.SetEnvironmentVariable("FAKE_SECURE", "1");
+        await using var phone = new PhoneSession();
+        var tools = new PhoneTools(phone);
+        var tap = await tools.PhoneTap(x: 540, y: 1800, display: "main");
+        var type = await tools.PhoneType("1234", display: "main");
+        foreach (var r in new[] { tap, type })
+        {
+            Assert.True(r.IsError);
+            Assert.Contains("The lock screen asks for a PIN, so the action was not done", Text(r));
+        }
+        string log = File.ReadAllText(Path.Combine(_dir, "shell.log"));
+        Assert.DoesNotContain("swipe", log);
+        Assert.DoesNotContain("input tap", log);
+        Assert.DoesNotContain("input text", log);
+        Assert.DoesNotContain("keyevent", log);
     }
 
     [Fact]

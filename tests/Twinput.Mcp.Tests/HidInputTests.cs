@@ -183,4 +183,30 @@ public class MousePlacementTests
         }
         Assert.Equal((Math.Round(-913 / 2.68), Math.Round(301 / 2.68)), ((double)dx, (double)dy));
     }
+
+    [Theory]
+    [InlineData("    CredentialType: PIN", "PIN")]
+    [InlineData("    CredentialType: PATTERN", "pattern")]
+    [InlineData("    CredentialType: PASSWORD_OR_PIN", "PIN")]
+    [InlineData("    CredentialType: PASSWORD", "password")]
+    [InlineData("    CredentialType: NONE", null)]
+    [InlineData("", null)]
+    public void ParseCredentialType_names_the_lock_kind(string line, string? kind)
+        => Assert.Equal(kind, PhoneParsers.ParseCredentialType(line));
+
+    [Theory]
+    [InlineData(" User 0: trustState=TRUSTED, trustManaged=1, deviceLocked=0, isActiveUnlockRunning=0", false)]
+    [InlineData(" User 0: trustState=UNTRUSTED, trustManaged=1, deviceLocked=1", true)]
+    [InlineData("Trust manager state:", null)]
+    public void ParseDeviceLocked_tells_whether_a_credential_is_needed(string text, bool? locked)
+        => Assert.Equal(locked, PhoneParsers.ParseDeviceLocked(text));
+
+    [Fact]
+    public void The_wake_key_is_one_that_does_nothing_in_an_app()
+    {
+        // Esc would act as Back if it ever reached an app; Shift alone does nothing there.
+        var k = PhoneSession.WakeStroke;
+        Assert.Null(HidInput.TakenByPhone(k));
+        Assert.Equal(0, k.Usage);
+    }
 }

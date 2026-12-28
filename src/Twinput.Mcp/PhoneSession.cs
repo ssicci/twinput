@@ -49,7 +49,20 @@ public sealed partial class PhoneSession : IAsyncDisposable
         _adb = new Adb(Adb.Locate());
         _serverPath = Adb.LocateScrcpyServer();
         if (_serverPath != null) _keepAwake = new KeepAwake(_adb, _serverPath, Log);
+        WarmInput();
         Log($"adb: {_adb.AdbPath}; scrcpy-server: {_serverPath ?? "not found (AI display and typing unavailable)"}; config: {ConfigSource}");
+    }
+
+    /// <summary>
+    /// Starts the main screen's input channel in the background (its first start takes 2-3 s), so waking a dark
+    /// screen and typing fit in a tool's 5 s. Failures (no phone yet) are only logged; the next use retries.
+    /// </summary>
+    private void WarmInput()
+    {
+        if (_serverPath == null || Environment.GetEnvironmentVariable("TWINPUT_MCP_NO_WARMUP") == "1") return;
+        _mainText ??= new ScrcpyChannel(_adb, _serverPath, Log, null);
+        _ = _mainText.StartInBackground().ContinueWith(t => Log("input channel start failed: " + t.Exception?.GetBaseException().Message),
+            TaskContinuationOptions.OnlyOnFaulted);
     }
 
     public static void Log(string message) => Console.Error.WriteLine($"[twinput-mcp {DateTime.Now:HH:mm:ss}] {message}");
@@ -82,11 +95,6 @@ public sealed partial class PhoneSession : IAsyncDisposable
 
     private async Task<PhoneState> StateAsync(CancellationToken ct)
         => PhoneState.Parse(await _adb.ShellAsync(PhoneState.Command, ct, 3, "phone state").ConfigureAwait(false));
-
-    private static void RequireUnlocked(PhoneState s)
-    {
-        if (s.Locked) throw new PhoneException(PhoneState.LockedMessage);
-    }
 
     private string Mode(string? display)
     {
@@ -328,7 +336,7 @@ public sealed partial class PhoneSession : IAsyncDisposable
         sb.Append(t.Virtual
             ? $"Display: AI screen (virtual display {t.DisplayId}, not shown to the user)\n"
             : "Display: main screen (what the user sees)\n");
-        if (state.Locked) sb.Append(PhoneState.LockedMessage).Append('\n');
+        if (state.ScreenNote is string note) sb.Append(note).Append('\n');
         sb.Append("Foreground app: ").Append(pkg ?? "none (home or empty display)").Append('\n');
         sb.Append(CultureInfo.InvariantCulture, $"Screen: {w}x{h} px")
           .Append(!t.Virtual && state.Rotation is int r ? $", rotation {r * 90}°" : "").Append('\n');
@@ -374,15 +382,16 @@ public sealed partial class PhoneSession : IAsyncDisposable
 
     /// <summary>
     /// Runs an action on a display, then looks again (the phone-state read after the action doubles as a short settle
-    /// time; uiautomator waits for the screen to be idle). Refuses while the phone is locked.
+    /// time; uiautomator waits for the screen to be idle). A screen that is off or locked is stated as a fact, not refused.
     /// </summary>
-    private Task<PhoneResult> ActAsync(string? display, bool includeImage, bool allowWhenLocked, CancellationToken ct,
-        Func<Target, ScreenState, Task<string>> action, Func<IReadOnlyList<UiNode>, string?>? check = null)
+    private Task<PhoneResult> ActAsync(string? display, bool includeImage, CancellationToken ct,
+        Func<Target, ScreenState, Task<string>> action, Func<IReadOnlyList<UiNode>, string?>? check = null, bool wake = true)
         => Locked(async () =>
         {
             var before = await StateAsync(ct).ConfigureAwait(false);
-            if (!allowWhenLocked) RequireUnlocked(before);
             var t = await TargetAsync(display, before, ct).ConfigureAwait(false);
+            string? woke = null;
+            if (wake && !t.Virtual) (before, woke) = await WakeForMainAsync(before, ct).ConfigureAwait(false);
             var (w, h) = SizeOf(t, before);
             var s = _screens.TryGetValue(t.Virtual, out var known) && (known.DeviceWidth, known.DeviceHeight) == (w, h)
                 ? known
@@ -392,7 +401,10 @@ public sealed partial class PhoneSession : IAsyncDisposable
             PhoneState? after = null;
             try { after = await StateAsync(ct).ConfigureAwait(false); }
             catch (StepTimeoutException) { }
-            if (after is { Locked: true } && !allowWhenLocked) done += " The phone is now locked.";
+            // Keep results honest: an action on a dark or locked screen is not a plain success.
+            if (before.ScreenNote is string was) done = was + " " + done;
+            if (woke != null) done = woke + " " + done;
+            if (after?.ScreenNote is string now && now != before.ScreenNote) done += " After it: " + char.ToLowerInvariant(now[0]) + now[1..];
             var (result, items) = await ObserveAsync(t, after, includeImage, true, done, ct).ConfigureAwait(false);
             // The fast helper does not wait for the screen to settle, so an unchanged list may just be too early:
             // look once more before saying the action had no effect.
@@ -411,7 +423,7 @@ public sealed partial class PhoneSession : IAsyncDisposable
         }, ct);
 
     public Task<PhoneResult> TapAsync(int? index, double? x, double? y, string? display, bool includeImage, CancellationToken ct)
-        => ActAsync(display, includeImage, false, ct, async (t, s) =>
+        => ActAsync(display, includeImage, ct, async (t, s) =>
         {
             var (dx, dy) = Resolve(s, index, x, y);
             await _adb.ShellAsync($"{t.Input}tap {dx} {dy}", ct, 1.5, "tap").ConfigureAwait(false);
@@ -419,7 +431,7 @@ public sealed partial class PhoneSession : IAsyncDisposable
         });
 
     public Task<PhoneResult> LongPressAsync(int? index, double? x, double? y, int durationMs, string? display, bool includeImage, CancellationToken ct)
-        => ActAsync(display, includeImage, false, ct, async (t, s) =>
+        => ActAsync(display, includeImage, ct, async (t, s) =>
         {
             var (dx, dy) = Resolve(s, index, x, y);
             int ms = Math.Clamp(durationMs, 300, 2000);
@@ -428,7 +440,7 @@ public sealed partial class PhoneSession : IAsyncDisposable
         });
 
     public Task<PhoneResult> SwipeAsync(double x1, double y1, double x2, double y2, int durationMs, string? display, bool includeImage, CancellationToken ct)
-        => ActAsync(display, includeImage, false, ct, async (t, s) =>
+        => ActAsync(display, includeImage, ct, async (t, s) =>
         {
             var (ax, ay) = Scaling.ToDevice(x1, y1, s.Scale, s.DeviceWidth, s.DeviceHeight);
             var (bx, by) = Scaling.ToDevice(x2, y2, s.Scale, s.DeviceWidth, s.DeviceHeight);
@@ -438,7 +450,7 @@ public sealed partial class PhoneSession : IAsyncDisposable
         });
 
     public Task<PhoneResult> ScrollAsync(string direction, double amount, int? index, string? display, bool includeImage, CancellationToken ct)
-        => ActAsync(display, includeImage, false, ct, async (t, s) =>
+        => ActAsync(display, includeImage, ct, async (t, s) =>
         {
             int? cx = null, cy = null;
             if (index != null) (cx, cy) = Resolve(s, index, null, null);
@@ -456,7 +468,7 @@ public sealed partial class PhoneSession : IAsyncDisposable
             "keys" => true,
             _ => throw new PhoneException("mode must be \"paste\" or \"keys\"."),
         };
-        return ActAsync(keys ? "main" : display, includeImage, false, ct, async (t, s) =>
+        return ActAsync(keys ? "main" : display, includeImage, ct, async (t, s) =>
         {
             if (keys && t.Virtual) throw new PhoneException("mode \"keys\" works on the main screen only.");
             if (index != null)
@@ -508,7 +520,7 @@ public sealed partial class PhoneSession : IAsyncDisposable
         ["notifications"] = "KEYCODE_NOTIFICATION",
     };
 
-    /// <summary>Keys that belong to the whole phone, not one display (sent without -d, allowed while locked).</summary>
+    /// <summary>Keys that belong to the whole phone, not one display (sent without -d).</summary>
     private static readonly HashSet<string> GlobalKeys =
         ["KEYCODE_WAKEUP", "KEYCODE_SLEEP", "KEYCODE_POWER", "KEYCODE_VOLUME_UP", "KEYCODE_VOLUME_DOWN", "KEYCODE_VOLUME_MUTE"];
 
@@ -517,7 +529,8 @@ public sealed partial class PhoneSession : IAsyncDisposable
         if (!Keys.TryGetValue(key.Trim(), out string? code))
             throw new PhoneException("Unknown key. Use one of: " + string.Join(", ", Keys.Keys));
         bool global = GlobalKeys.Contains(code);
-        return ActAsync(display, includeImage, allowWhenLocked: global, ct, async (t, s) =>
+        // Phone-wide keys (wake, sleep, power, volume) act as they are; other keys first wake the screen.
+        return ActAsync(display, includeImage, ct, wake: !global, action: async (t, s) =>
         {
             repeat = Math.Clamp(repeat, 1, 20);
             await _adb.ShellAsync((global ? "input " : t.Input) + "keyevent " + string.Join(' ', Enumerable.Repeat(code, repeat)), ct, 2, "key").ConfigureAwait(false);
@@ -582,7 +595,6 @@ public sealed partial class PhoneSession : IAsyncDisposable
     public Task<PhoneResult> OpenAppAsync(string app, string? display, bool includeImage, CancellationToken ct) => Locked(async () =>
     {
         var state = await StateAsync(ct).ConfigureAwait(false);
-        RequireUnlocked(state);
         string package, label;
         if (PhoneParsers.LooksLikePackage(app)) (package, label) = (app.Trim(), app.Trim()); // no app list needed
         else
@@ -597,33 +609,36 @@ public sealed partial class PhoneSession : IAsyncDisposable
         string component = await LauncherActivityAsync(package, ct).ConfigureAwait(false)
             ?? throw new PhoneException($"{package} is not installed or has no launcher activity.");
         var t = await TargetAsync(display, state, ct).ConfigureAwait(false);
+        string? woke = null;
+        if (!t.Virtual) (state, woke) = await WakeForMainAsync(state, ct).ConfigureAwait(false);
         string outp = await _adb.ShellAsync($"am start --display {t.DisplayId} {Flags(t)} -n {component}", ct, 2, "start app").ConfigureAwait(false);
         if (outp.Contains("Error", StringComparison.Ordinal)) throw new PhoneException($"Could not start {component}: {outp.Trim()}");
         await Budget.Delay(400, ct).ConfigureAwait(false); // let the new screen come up before reading which app is on top
-        return (await ObserveAsync(t, null, includeImage, true, $"Started {label} ({package}).", ct).ConfigureAwait(false)).Result;
+        return (await ObserveAsync(t, null, includeImage, true, Joined(woke, $"Started {label} ({package})."), ct).ConfigureAwait(false)).Result;
     }, ct);
 
     public Task<PhoneResult> OpenSettingsAsync(string page, string? package, string? display, bool includeImage, CancellationToken ct) => Locked(async () =>
     {
         var state = await StateAsync(ct).ConfigureAwait(false);
-        RequireUnlocked(state);
         var t = await TargetAsync(display, state, ct).ConfigureAwait(false);
+        string? woke = null;
+        if (!t.Virtual) (state, woke) = await WakeForMainAsync(state, ct).ConfigureAwait(false);
         string args = SettingsPages.AmArguments(page, package, multipleTask: t.Virtual)
             ?? throw new PhoneException("Unknown page. Use one of: " + string.Join(", ", SettingsPages.Actions.Keys));
         string outp = await _adb.ShellAsync($"am start --display {t.DisplayId} {args}", ct, 2, "start settings").ConfigureAwait(false);
         if (outp.Contains("Error", StringComparison.Ordinal)) throw new PhoneException($"This phone has no '{page}' settings screen: {outp.Trim()}");
         await Budget.Delay(400, ct).ConfigureAwait(false); // let the new screen come up before reading which app is on top
-        return (await ObserveAsync(t, null, includeImage, true, $"Started settings page '{page}'.", ct).ConfigureAwait(false)).Result;
+        return (await ObserveAsync(t, null, includeImage, true, Joined(woke, $"Started settings page '{page}'."), ct).ConfigureAwait(false)).Result;
     }, ct);
 
     /// <summary>Moves the app on the AI display to the user's screen, or starts it there when moving fails.</summary>
     public Task<PhoneResult> ShowToUserAsync(bool includeImage, CancellationToken ct) => Locked(async () =>
     {
         var state = await StateAsync(ct).ConfigureAwait(false);
-        RequireUnlocked(state);
         if (_virtual?.DisplayId is not int vid || !state.Tops.TryGetValue(vid, out var top))
             throw new PhoneException("Nothing is open on the AI display.");
         string how;
+        var (_, woke) = await WakeForMainAsync(state, ct).ConfigureAwait(false);
         string outp = await _adb.ShellAsync($"am display move-stack {top.TaskId} 0", ct, 2, "move app to main screen").ConfigureAwait(false);
         await Budget.Delay(300, ct).ConfigureAwait(false);
         var moved = await StateAsync(ct).ConfigureAwait(false);
@@ -636,7 +651,7 @@ public sealed partial class PhoneSession : IAsyncDisposable
             how = $"Could not move {top.Package}, so it was started on the user's screen (its current page may not carry over).";
         }
         var t = await TargetAsync("main", moved, ct).ConfigureAwait(false);
-        return (await ObserveAsync(t, null, includeImage, true, how + " Tools now act on the main screen.", ct).ConfigureAwait(false)).Result;
+        return (await ObserveAsync(t, null, includeImage, true, Joined(woke, how + " Tools now act on the main screen."), ct).ConfigureAwait(false)).Result;
     }, ct);
 
     // ---------------- status ----------------
@@ -671,7 +686,7 @@ public sealed partial class PhoneSession : IAsyncDisposable
         sb.Append($"Volume: media {(media is { } mv ? $"{mv.Level}/{mv.Max}" : "unknown")}, ring {(ring is { } rv ? $"{rv.Level}/{rv.Max}" : "unknown")}\n");
         sb.Append("Phone screen: ").Append(state.Awake switch { true => "on", false => "off", _ => "unknown" })
           .Append(state.KeyguardShowing == true ? ", locked" : "").Append('\n');
-        if (state.Locked) sb.Append(PhoneState.LockedMessage).Append('\n');
+
         sb.Append("User's screen app: ").Append(state.TopPackage(0) ?? "unknown").Append('\n');
         sb.Append("AI display: ").Append(_virtual?.DisplayId is int v
             ? $"open (display {v}, app {state.TopPackage(v) ?? "none"})"
