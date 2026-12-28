@@ -56,6 +56,20 @@ public static class HidKeyMap
             case VkHangul: return Lang1;
             case VkHanja: return Lang2;
             case VkPause: return 0x48;
+            // 수정키는 확장 플래그와 상관없이 가상 키 코드로 정한다 (후크가 오른쪽 Shift 에 확장 플래그를 붙여 보내기도 한다).
+            // 진짜 왼쪽 Shift 에는 확장 플래그가 없다. 확장 플래그가 붙은 왼쪽 Shift(E0 2A)는 NumLock 이 켜진 키보드가 회색 방향키 앞뒤에 끼우는 가짜 Shift 이므로 버린다.
+            case 0xA0: return extended ? (byte)0 : LShift;
+            case 0xA1: return RShift;
+            case 0xA2: return LCtrl;
+            case 0xA3: return RCtrl;
+            case 0xA4: return LAlt;
+            case 0xA5: return RAlt;
+            case 0x5B: return LGui;
+            case 0x5C: return RGui;
+            // 좌우를 가르지 않은 일반 키 코드는 스캔코드와 확장 플래그로 가른다.
+            case 0x10: return (scanCode & 0xFF) == 0x36 ? RShift : extended ? (byte)0 : LShift;
+            case 0x11: return extended ? RCtrl : LCtrl;
+            case 0x12: return extended ? RAlt : LAlt;
         }
         scanCode &= 0xFF;
         return extended ? Extended[scanCode] : Normal[scanCode];

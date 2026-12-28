@@ -37,6 +37,31 @@ public class HidTests
         Assert.Equal(HidKeyMap.Lang2, HidKeyMap.Resolve(0x19, 0x1D, true));
     }
 
+    [Theory]
+    [InlineData(0xA0, 0x2A, false, 0xE1)]   // LShift
+    [InlineData(0xA1, 0x36, false, 0xE5)] [InlineData(0xA1, 0x36, true, 0xE5)]   // RShift: 확장 플래그가 있어도 된다
+    [InlineData(0xA2, 0x1D, false, 0xE0)] [InlineData(0xA2, 0x1D, true, 0xE0)]   // LCtrl
+    [InlineData(0xA3, 0x1D, false, 0xE4)] [InlineData(0xA3, 0x1D, true, 0xE4)]   // RCtrl
+    [InlineData(0xA4, 0x38, false, 0xE2)] [InlineData(0xA4, 0x38, true, 0xE2)]   // LAlt
+    [InlineData(0xA5, 0x38, false, 0xE6)] [InlineData(0xA5, 0x38, true, 0xE6)]   // RAlt
+    [InlineData(0x5B, 0x5B, false, 0xE3)] [InlineData(0x5B, 0x5B, true, 0xE3)]   // LWin
+    [InlineData(0x5C, 0x5C, false, 0xE7)] [InlineData(0x5C, 0x5C, true, 0xE7)]   // RWin
+    public void ModifiersAreChosenByVirtualKeyRegardlessOfExtendedFlag(int vk, int scan, bool ext, int usage)
+        => Assert.Equal((byte)usage, HidKeyMap.Resolve(vk, scan, ext));
+
+    [Theory]
+    [InlineData(0xA0, 0x2A, true)]   // 가짜 왼쪽 Shift (E0 2A): 버린다
+    [InlineData(0x10, 0x2A, true)]
+    public void FakeLeftShiftWithExtendedFlagIsDropped(int vk, int scan, bool ext)
+        => Assert.Equal(0, HidKeyMap.Resolve(vk, scan, ext));
+
+    [Theory]
+    [InlineData(0x10, 0x2A, false, 0xE1)] [InlineData(0x10, 0x36, false, 0xE5)] [InlineData(0x10, 0x36, true, 0xE5)]
+    [InlineData(0x11, 0x1D, false, 0xE0)] [InlineData(0x11, 0x1D, true, 0xE4)]
+    [InlineData(0x12, 0x38, false, 0xE2)] [InlineData(0x12, 0x38, true, 0xE6)]
+    public void GenericModifierKeysAreSplitByScanCodeAndExtendedFlag(int vk, int scan, bool ext, int usage)
+        => Assert.Equal((byte)usage, HidKeyMap.Resolve(vk, scan, ext));
+
     [Fact]
     public void UnknownKeyIsZero() => Assert.Equal(0, HidKeyMap.Resolve(0, 0x7F, false));
 
