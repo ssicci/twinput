@@ -3,6 +3,24 @@
 Each version has a `## [X.Y.Z] - date` entry: the English notes first, then a `---` line and the Korean notes. `## [Unreleased]` collects the changes for the next release; `scripts/release.ps1 X.Y.Z` renames it to the new version and date. The app's update window (current language only) and the GitHub release notes show the entry as written (the app UI is available in Korean and English).
 버전마다 `## [X.Y.Z] - 날짜` 항목을 두고, 영문 설명 다음에 `---` 줄과 한글 설명을 씁니다. `## [Unreleased]`에는 다음 릴리스의 변경 내용을 모아 두고, `scripts/release.ps1 X.Y.Z`가 이를 새 버전과 날짜로 바꿉니다. 업데이트 창에는 현재 언어 부분만, GitHub 릴리스 노트에는 이 내용이 그대로 나옵니다.
 
+## [0.19.0] - 2026-12-28
+
+This release carries the same dongle firmware as 0.17.0 (0.6.0).
+
+### Added
+- **Debugging switches in the phone helper app.** For people who use the USB cable connection: the helper app's **USB link options** screen now turns USB debugging and wireless debugging on and off directly, without going through Android's developer options. Quick Settings tiles do the same.
+- **Debugging off while banking apps are open.** In the same screen, pick the apps that refuse to run with debugging on (for example banking or brokerage apps). While one of them is on screen, the helper app turns USB and wireless debugging off, and turns back on what was on once you leave the app. It needs **Usage access**, which the screen asks for. Each picked app also gets a "Turn off debugging and open" shortcut (long-press the helper app's icon) for apps that check at the very moment they start. Twinput ships no list of apps; you pick them.
+- A picked app left running in the background may close itself when debugging comes back on; just open it again.
+
+---
+
+이번 버전의 동글 펌웨어는 0.17.0과 같습니다(0.6.0).
+
+### 추가
+- **폰 도우미 앱에서 디버깅 켜고 끄기.** USB 케이블 연결을 쓰는 분을 위해, 도우미 앱의 **USB 연결 옵션** 화면에서 USB 디버깅과 무선 디버깅을 안드로이드 개발자 옵션을 거치지 않고 바로 켜고 끌 수 있습니다. 빠른 설정 타일로도 할 수 있습니다.
+- **은행 앱을 쓰는 동안 디버깅 끄기.** 같은 화면에서 디버깅이 켜져 있으면 실행되지 않는 앱(예: 은행·증권 앱)을 고르세요. 고른 앱이 화면에 있는 동안 도우미 앱이 USB 디버깅과 무선 디버깅을 끄고, 앱에서 나오면 켜져 있던 것을 다시 켭니다. **사용 정보 접근** 권한이 필요하며 화면에서 안내합니다. 실행하자마자 디버깅을 확인하는 앱을 위해, 고른 앱마다 "디버깅 끄고 열기" 바로가기도 생깁니다(도우미 앱 아이콘을 길게 누르기). Twinput은 앱 목록을 따로 갖고 있지 않으며, 직접 고르시면 됩니다.
+- 고른 앱을 백그라운드에 둔 채 나오면, 디버깅이 다시 켜질 때 그 앱이 스스로 종료될 수 있습니다. 다시 열면 됩니다.
+
 ## [0.18.1] - 2026-12-28
 
 ### Fixed
