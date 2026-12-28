@@ -22,15 +22,6 @@
             android:layout_marginTop="6dp"
             android:text="@string/usb_intro" />
 
-        <Switch
-            android:id="@+id/auto_switch"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:minHeight="48dp"
-            android:text="@string/auto_switch"
-            android:textAppearance="@android:style/TextAppearance.DeviceDefault.Medium" />
-
         <TextView
             android:id="@+id/permission_text"
             style="@style/Row" />
@@ -53,20 +44,85 @@
                 android:textIsSelectable="true" />
         </LinearLayout>
 
-        <TextView
-            style="@style/Section"
-            android:text="@string/section_status" />
+        <LinearLayout
+            android:id="@+id/granted_part"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/usb_text"
-            style="@style/Row" />
+            <!-- Debugging switches -->
+            <TextView
+                style="@style/Section"
+                android:text="@string/section_debugging" />
 
-        <TextView
-            android:id="@+id/adb_text"
-            style="@style/Row" />
+            <Switch
+                android:id="@+id/usb_debug_switch"
+                style="@style/SwitchRow"
+                android:text="@string/name_usb_debugging" />
+
+            <Switch
+                android:id="@+id/wireless_debug_switch"
+                style="@style/SwitchRow"
+                android:text="@string/name_wireless_debugging" />
+
+            <TextView
+                android:id="@+id/debug_note"
+                style="@style/Row"
+                android:visibility="gone" />
+
+            <!-- Picked apps -->
+            <TextView
+                style="@style/Section"
+                android:text="@string/section_guard" />
+
+            <Switch
+                android:id="@+id/guard_switch"
+                style="@style/SwitchRow"
+                android:text="@string/guard_switch" />
+
+            <TextView
+                android:id="@+id/usage_text"
+                style="@style/Row" />
+
+            <Button
+                android:id="@+id/usage_button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/usage_button"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/guard_apps_text"
+                style="@style/Row" />
+
+            <Button
+                android:id="@+id/pick_apps_button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/pick_apps_button" />
+
+            <TextView
+                android:id="@+id/guard_state_text"
+                style="@style/Row" />
+
+            <!-- Cable -->
+            <TextView
+                style="@style/Section"
+                android:text="@string/section_cable" />
+
+            <Switch
+                android:id="@+id/auto_switch"
+                style="@style/SwitchRow"
+                android:text="@string/auto_switch" />
+
+            <TextView
+                android:id="@+id/usb_text"
+                style="@style/Row" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/auto_blocker_text"
-            style="@style/Row" />
+            style="@style/Row"
+            android:layout_marginTop="20dp" />
     </LinearLayout>
 </ScrollView>

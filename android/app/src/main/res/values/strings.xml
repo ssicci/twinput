@@ -37,7 +37,7 @@
     <string name="usb_options_button">USB link options</string>
 
     <string name="usb_options_title">USB link options</string>
-    <string name="usb_intro">Only for using Twinput over a USB cable instead of the dongle. Turns USB debugging on when a USB data cable to a computer is connected and off when it is unplugged, so banking apps work when the phone is not on the cable. It needs a permission that Twinput on the PC grants over USB.</string>
+    <string name="usb_intro">Only for using Twinput over a USB cable instead of the dongle. Banking and brokerage apps refuse to run while USB or wireless debugging is on; these options switch debugging without going through developer options. They need a permission that Twinput on the PC grants once over USB.</string>
     <string name="auto_switch">Turn USB debugging on and off with the cable</string>
     <string name="usb_data">USB data connection</string>
     <string name="usb_power_only">Charging only (no USB data)</string>
@@ -47,7 +47,7 @@
     <string name="adb_unknown">USB debugging state unknown</string>
     <string name="permission_ok">Permission to change USB debugging: granted</string>
     <string name="permission_missing">Permission to change USB debugging: not granted</string>
-    <string name="grant_help">Twinput on the PC grants it when it sets up the USB link. To grant it by hand, connect with USB debugging on and run:</string>
+    <string name="grant_help">Twinput on the PC grants it once over USB when it sets up the USB link (connect the phone with USB debugging on and let Twinput set up the phone helper). To grant it by hand, run:</string>
     <string name="grant_command">adb shell pm grant %1$s android.permission.WRITE_SECURE_SETTINGS</string>
     <string name="auto_blocker_on">Auto Blocker is on. It can turn USB debugging off by itself, so automatic switching may not work. Turn it off in Settings &gt; Security and privacy &gt; Auto Blocker.</string>
     <string name="auto_blocker_off">Auto Blocker: off</string>
@@ -62,8 +62,8 @@
 
     <string name="src_auto">Automatic</string>
     <string name="src_tile">Quick Settings tile</string>
-    <string name="log_set_ok">%1$s: USB debugging %2$s (%3$d ms)</string>
-    <string name="log_set_failed">%1$s: could not turn USB debugging %2$s: %3$s</string>
+    <string name="log_set_ok">%1$s: %2$s %3$s (%4$d ms)</string>
+    <string name="log_set_failed">%1$s: could not turn %2$s %3$s: %4$s</string>
     <string name="log_changed_elsewhere">USB debugging turned %1$s by something else (settings, a computer, or Auto Blocker)</string>
     <string name="log_usb_connected">USB data connected</string>
     <string name="log_usb_disconnected">USB data disconnected</string>
@@ -73,4 +73,40 @@
     <string name="log_dongle_connected">Connected to dongle %1$s</string>
     <string name="log_dongle_disconnected">Dongle %1$s disconnected</string>
     <string name="log_model_sent">Model sent: %1$s</string>
+    <string name="name_usb_debugging">USB debugging</string>
+    <string name="name_wireless_debugging">Wireless debugging</string>
+    <string name="name_developer_options">Developer options</string>
+    <string name="src_guard">Picked app</string>
+    <string name="src_app">App switch</string>
+    <string name="section_debugging">Debugging</string>
+    <string name="section_guard">Off while a picked app is open</string>
+    <string name="section_cable">Cable</string>
+    <string name="guard_switch">Turn debugging off while a picked app is on screen</string>
+    <string name="usage_ok">Usage access: allowed</string>
+    <string name="usage_missing">Usage access: not allowed. It is needed to see which app is on screen.</string>
+    <string name="usage_button">Open usage access</string>
+    <string name="pick_apps_button">Pick apps</string>
+    <string name="guard_no_apps">No apps picked.</string>
+    <string name="guard_apps">Picked: %1$s</string>
+    <string name="guard_state_off">Off.</string>
+    <string name="guard_state_incomplete">Waiting for usage access and at least one picked app.</string>
+    <string name="guard_state_watching">Watching. Debugging goes off when a picked app opens and comes back when you leave it. An app that checks the instant it starts may still see debugging on: open it with its \"turn off debugging and open\" shortcut (Pick apps &gt; Shortcut, or long-press this app\'s icon).</string>
+    <string name="guard_state_engaged">Debugging is off while %1$s is open.</string>
+    <string name="note_reverted">%1$s was changed but the system put it back.</string>
+    <string name="note_developer_off">Developer options are off. The system may undo changes to debugging until they are on.</string>
+    <string name="note_wireless_needs_wifi">Wireless debugging needs a Wi-Fi connection. It is on but does nothing until the phone joins Wi-Fi.</string>
+    <string name="note_wireless_network">On a Wi-Fi network not used for wireless debugging before, the phone asks once whether to allow it.</string>
+    <string name="log_guard_on">Off-while-picked-app turned on</string>
+    <string name="log_guard_off">Off-while-picked-app turned off</string>
+    <string name="log_guard_engaged">%1$s on screen: turning debugging off</string>
+    <string name="log_guard_released">Picked app left: putting debugging back</string>
+    <string name="notif_guard_engaged">Debugging off while %1$s is open</string>
+    <string name="shortcut_short">%1$s (debug off)</string>
+    <string name="shortcut_long">Turn off debugging and open %1$s</string>
+    <string name="shortcut_removed">This app is no longer picked in Twinput Companion.</string>
+    <string name="shortcut_not_ready">Turn on \"Turn debugging off while a picked app is on screen\" and allow usage access first.</string>
+    <string name="picker_title">Pick apps</string>
+    <string name="picker_hint">Debugging is turned off while these apps are on screen. \"Shortcut\" adds a home-screen icon that turns debugging off before opening the app.</string>
+    <string name="picker_shortcut">Shortcut</string>
+    <string name="picker_shortcut_failed">This home screen does not accept shortcuts. Long-press the Twinput Companion icon instead.</string>
 </resources>

@@ -23,6 +23,7 @@ class CompanionService : Service() {
     private lateinit var dongle: DongleLink
     private lateinit var screen: ScreenWatcher
     private lateinit var usb: UsbAutoSwitch
+    private lateinit var guard: ForegroundWatcher
 
     override fun onCreate() {
         super.onCreate()
@@ -37,11 +38,12 @@ class CompanionService : Service() {
             updateNotification()
         }
         usb = UsbAutoSwitch(this) { updateNotification() }
+        guard = ForegroundWatcher(this) { updateNotification() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val bluetooth = hasBluetoothPermission(this)
-        val usbActive = UsbAutoSwitch.isActive(this)
+        val usbActive = UsbAutoSwitch.isActive(this) || DebugGuard.isActive(this)
         // startForegroundService() must be answered with startForeground() even when there is nothing to do.
         if (Build.VERSION.SDK_INT >= 34) {
             var types = 0
@@ -65,6 +67,7 @@ class CompanionService : Service() {
             dongle.refresh()
         }
         usb.sync(reevaluate = intent?.action == ACTION_REEVALUATE)
+        guard.sync()
         return START_STICKY
     }
 
@@ -74,6 +77,7 @@ class CompanionService : Service() {
             dongle.stop()
         }
         usb.stop()
+        guard.stop()
         Live.running = false
         super.onDestroy()
     }
@@ -99,7 +103,10 @@ class CompanionService : Service() {
             .setContentIntent(open)
             .setOngoing(true)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-        if (::usb.isInitialized && usb.running) {
+        val guardApp = DebugGuard.engagedApp(this)
+        if (guardApp != null) {
+            builder.setContentText(getString(R.string.notif_guard_engaged, DebugGuard.appLabel(this, guardApp)))
+        } else if (::usb.isInitialized && usb.running) {
             val adb = getString(if (SecureToggle.USB_DEBUGGING.read(this) == true) R.string.adb_on else R.string.adb_off)
             builder.setContentText(getString(R.string.notif_usb_option, adb))
         }

@@ -100,7 +100,8 @@ class UsbAutoSwitch(private val context: Context, private val onChange: () -> Un
             Prefs.of(context).edit().putBoolean(KEY_LAST, connected).apply()
             val what = context.getString(if (connected) R.string.log_usb_connected else R.string.log_usb_disconnected)
             Prefs.log(context, "$what (${status.describe()})")
-            if (SecureToggle.USB_DEBUGGING.read(context) != connected) {
+            // While a picked app is on screen debugging stays off; the guard applies the cable when it lets go.
+            if (!DebugGuard.isEngaged(context) && SecureToggle.USB_DEBUGGING.read(context) != connected) {
                 UsbDebugging.set(context, connected, R.string.src_auto)
             }
         }

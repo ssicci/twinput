@@ -21,31 +21,54 @@ Source: [`android/`](../android). Application id: `io.github.ssicci.phoneedge.co
 5. On disconnect (or a GATT error) the client is closed and reopened after 2 s with `autoConnect`, so it reconnects whenever the dongle's link comes back, without a time limit. A Service Changed indication (firmware 0.4.1+) makes it discover services again.
 6. If the connected dongle has no companion service (firmware before 0.4.0, or a stale service cache), the app says the dongle needs a firmware update.
 
-### USB link option (optional)
+### USB link options (optional)
 
-Under **USB link options** on the main screen. Off by default; the switch can only be turned on when `WRITE_SECURE_SETTINGS` has been granted, and without the permission the feature stays quietly off.
+Under **USB link options** on the main screen, for people who use Twinput over a USB cable instead of the dongle. Everything here needs `WRITE_SECURE_SETTINGS`, granted once over adb; without it the screen shows how to grant it ("Twinput on the PC grants it once over USB", plus the `pm grant` command) instead of the switches, and nothing runs. A user who never opens this screen gets only the dongle link and no extra steps.
 
-1. While on, the service also registers, at run time, a receiver for `android.hardware.usb.action.USB_STATE` (sticky, not a public API) and for `ACTION_POWER_CONNECTED` / `ACTION_POWER_DISCONNECTED`. These broadcasts cannot be received by a receiver declared in the manifest. The service then also uses the `specialUse` type.
+#### Debugging switches
+
+Two switches turn **USB debugging** (`Settings.Global.adb_enabled`) and **wireless debugging** (`adb_wifi_enabled`, Android 11+, not in the public SDK) on and off directly, without going through developer options. Matching Quick Settings tiles ("USB debugging", "Wireless debugging") do the same; without the permission a tile is unavailable and opens this screen.
+
+The system can refuse or ignore a change, so the screen shows what is actually set, two seconds after a change:
+
+- If the value went back, it says "<name> was changed but the system put it back".
+- With developer options off (`development_settings_enabled=0`) it warns that the system may undo changes.
+- Wireless debugging on without Wi-Fi: the value stays `1` but adbd has no network to listen on (`dumpsys adb` shows `tls_port=0`), so the screen says it needs a Wi-Fi connection. On a Wi-Fi network not used for wireless debugging before, Android asks once on the phone whether to allow it.
+
+#### Off while a picked app is open
+
+Banking and brokerage apps refuse to run while USB or wireless debugging is on. The user picks apps from the list of launchable apps (Twinput ships no list of finance apps). While a picked app is on screen both are turned off; when the user leaves it, what was on before is turned back on.
+
+1. **Which app is on screen** comes from "Usage access" (`PACKAGE_USAGE_STATS`, `UsageStatsManager.queryEvents`, `ACTIVITY_RESUMED` events), polled every 0.5 s while the screen is on and not at all while it is off. No accessibility service: Play policy restricts it, and banking apps treat an active accessibility service as possible remote control. The user allows usage access in Settings (the screen has a button); Twinput on the PC can also allow it over adb: `adb shell appops set io.github.ssicci.phoneedge.companion GET_USAGE_STATS allow`.
+2. **Engage**: when a picked app comes on screen, the app saves the current USB and wireless debugging values and the USB data state, then turns off the ones that are on. The state is kept in preferences, so it survives the process being restarted.
+3. **Restore**: when another app has been on screen for 2 s (a short pass through the launcher or a sign-in app in another package does not count), it turns back on what was on before. What the user had off stays off. With the cable option on, a cable change during the picked app wins: unplugged → USB debugging stays off; plugged in → it comes on after the picked app is left, not during. A picked app still running in the background can notice debugging come back and close itself (the banking app tested does, with a "closed automatically" message); the next start goes through the guard again, so this only costs the app's background session.
+4. **Shortcuts**: an app that checks debugging the instant it starts can see it on before the 0.5 s poll reacts. Each picked app therefore gets a "Turn off debugging and open <app>" shortcut: long-press the companion's icon (dynamic shortcuts, up to four) or add one to the home screen from the picker. The shortcut opens `GuardLaunchActivity`, which turns debugging off first, holds the guard for 5 s while the app comes up, and then starts the app. It only works when the feature is fully set up (it never turns debugging off with nothing to turn it back on), and only for picked apps.
+5. While engaged, the cable option does not turn USB debugging on, and the notification says "Debugging off while <app> is open".
+
+#### Cable
+
+USB debugging can follow the cable. Off by default.
+
+1. While on, the service also registers, at run time, a receiver for `android.hardware.usb.action.USB_STATE` (sticky, not a public API) and for `ACTION_POWER_CONNECTED` / `ACTION_POWER_DISCONNECTED`. These broadcasts cannot be received by a receiver declared in the manifest. The service then also uses the `specialUse` type (as it does while the picked-app watcher runs).
 2. **Data connection** = `USB_STATE` extra `connected=true`: a USB host (a computer) is talking to the phone over the data lines. A wall charger or a charge-only cable gives power (`EXTRA_PLUGGED != 0`) but `connected=false`, so it does **not** turn USB debugging on. (Measured; see below.)
 3. On a change of the data-connection state the service writes `Settings.Global.ADB_ENABLED` (`1` on connect, `0` on disconnect) and logs it.
    - "Connected" is acted on at once.
    - "Disconnected" is acted on after 1 s if the phone is no longer powered (cable pulled), or after 6 s if it is still powered. Changing `adb_enabled` makes the phone re-enumerate on USB, which can report `connected=false` for a moment while the cable stays in; the delay keeps that from being taken as an unplug.
-   - The service acts only on **transitions**. If you turn USB debugging off by hand while the cable is in (Quick Settings tile, Settings, or Twinput's own "turn off USB debugging on exit"), it stays off until the next unplug/plug.
+   - The service acts only on **transitions**. If you turn USB debugging off by hand while the cable is in (the switch, a tile, Settings, or Twinput's own "turn off USB debugging on exit"), it stays off until the next unplug/plug.
 4. Twinput on the PC can turn the option on or off over adb, after granting the permission:
    `adb shell am broadcast -n io.github.ssicci.phoneedge.companion/.UsbOptionReceiver -a io.github.ssicci.phoneedge.companion.SET_USB_AUTO --ez enabled true`.
    The receiver requires the sender to hold `WRITE_SECURE_SETTINGS`, which the adb shell has and ordinary apps cannot get.
-5. A Quick Settings tile "USB debugging" turns it on or off by hand (unavailable without the permission).
 
-Developer options as a whole (`development_settings_enabled`) are not touched. `SecureToggle` wraps one `Settings.Global` on/off key, so it can be added as a second instance later if banking apps turn out to check it.
+Developer options as a whole (`development_settings_enabled`) are only read, never changed.
 
-Every state change (dongle connected or lost, model sent, USB connection, USB debugging and who changed it) is kept in an in-app log of the last 20 events, shown on the main screen.
+Every state change (dongle connected or lost, model sent, USB connection, debugging changes and who made them, picked app opened or left) is kept in an in-app log of the last 20 events, shown on the main screen.
 
 ### Main screen
 
 - **Dongle**: Connected (with the dongle's Info string) / Looking for the dongle / No paired dongle (with the pairing steps: Twinput tray menu "Pair a new phone", then the phone's Bluetooth settings, tap "Twinput", type the 6-digit number into Twinput on the PC; plus a button to Bluetooth settings) / Bluetooth off / Nearby devices permission needed / dongle needs a firmware update.
 - **Screen reported**: width × height, rotation and fold state as last computed.
 - **Setup**: "Nearby devices" (asked on first launch together with notifications; once Android stops showing the dialog the button opens the app's settings) and battery Unrestricted (button to the system dialog).
-- **USB link options**: a separate screen with the switch, the grant command, USB and USB debugging state and the Auto Blocker reminder.
+- **USB link options**: a separate screen with the USB and wireless debugging switches, the picked-app option (usage access, app picker with shortcuts, current state), the cable switch, the grant command when the permission is missing, and the Auto Blocker reminder.
 
 ## Permissions and why
 
@@ -57,7 +80,9 @@ Every state change (dongle connected or lost, model sent, USB connection, USB de
 | `RECEIVE_BOOT_COMPLETED` | Start the service after a reboot. Android 15+ still allows `connectedDevice` and `specialUse` services to start from `BOOT_COMPLETED`. |
 | `POST_NOTIFICATIONS` | Show the status notification (asked on first launch; the service runs without it). |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | The battery button opens the system's one-tap "Unrestricted" dialog. Lint warns that Play policy limits this permission; for the Play Store the button can open the app's battery settings instead. |
-| `WRITE_SECURE_SETTINGS` | USB link option only: write `Settings.Global.ADB_ENABLED`. It cannot be requested in the app; it has the `development` protection flag, so it is granted once over adb: `adb shell pm grant io.github.ssicci.phoneedge.companion android.permission.WRITE_SECURE_SETTINGS`. The grant survives app updates and reboots, and is lost on uninstall. |
+| `PACKAGE_USAGE_STATS` ("Usage access") | Picked-app option only: which app is on screen. Allowed by the user in Settings, or over adb with `appops set ... GET_USAGE_STATS allow`. |
+| `ACCESS_NETWORK_STATE` | Whether Wi-Fi is connected, to say when wireless debugging cannot work. |
+| `WRITE_SECURE_SETTINGS` | USB link options only: write `adb_enabled` and `adb_wifi_enabled`. It cannot be requested in the app; it has the `development` protection flag, so it is granted once over adb: `adb shell pm grant io.github.ssicci.phoneedge.companion android.permission.WRITE_SECURE_SETTINGS`. The grant survives app updates and reboots, and is lost on uninstall. |
 
 The app has no internet permission. Dependencies: the Android framework, the Kotlin standard library and Jetpack WindowManager (`androidx.window:window-java` 1.5.1, plus `androidx.core` 1.8.0, which it already brings).
 
@@ -163,6 +188,26 @@ Debug builds are signed with each PC's own debug key, so a debug APK cannot be r
 ### Dongle link
 
 Not measured on a phone yet (2026-12-02): the dongle was on another PC and the phone was not connected over adb. Only the JVM unit tests (byte encoding against the docs/dongle.md example, fold mapping, candidate selection) and the builds have run. To check on a phone: the notification should read "Connected to the dongle", the main screen should show the dongle's Info string and the reported screen, and the dongle's serial log should show the Screen value change when the phone is rotated or folded. Also unverified: that a window context of type `TYPE_APPLICATION_OVERLAY` can be created without the overlay permission on One UI (if not, the fold state is reported as unknown) and that One UI delivers `FoldingFeature` to a window context.
+
+Seen in passing on 2026-12-28 (release 0.18.1, dongle firmware 0.6.0): the main screen showed "Connected to the dongle", the dongle's Info string and the reported screen (1968 × 2184, rotation 0°, unfolded), and logcat showed new Screen values being sent as the phone changed state. No systematic rotate/fold test was run.
+
+### Debugging switches and picked-app guard
+
+2026-12-28, Galaxy Z Fold7 (Android 17 / API 37), release 0.18.1 installed over 0.12.0 with `adb install -r` (the `WRITE_SECURE_SETTINGS` grant was kept), usage access allowed with `appops set`. Banking app used: a Korean banking app, checked only for whether it refuses to start (no sign-in by the tester).
+
+| Test | Result |
+|---|---|
+| Screen state | Permission row "granted"; both switches matched `adb_enabled=1` / `adb_wifi_enabled=1` |
+| Wireless debugging switch off → on | `adb_wifi_enabled` 1 → 0 → 1; not put back by the system |
+| Wi-Fi on but not connected; Wi-Fi off 10 s, then on | `adb_wifi_enabled` stayed 1 throughout; the screen showed the "needs a Wi-Fi connection" note |
+| Banking app with debugging on (baseline) | Toast "USB or wireless debugging is on" and the app closed itself |
+| Shortcut path (`am start` of `OPEN_GUARDED` for the picked app) | Wireless then USB debugging off in 1–2 ms each, before the app started; the banking app opened normally to its sign-in screen (no refusal). adb dropped, as expected |
+| Leaving the app (Home) | Launcher seen in the foreground, restore 2.0 s later; USB and wireless debugging back on in 2 ms each; the PC listed the phone again about 5 s after Home. The banking app, left in the background, then showed that it had closed itself automatically |
+| Dynamic shortcut | One dynamic shortcut registered for the picked app (`dumpsys shortcut`) |
+
+Not measured: opening a picked app straight from its own icon (the 0.5 s poll racing the app's start-up check); the USB debugging switch on its own (it cuts adb; the guard test covered the same write path); developer options off; the Quick Settings tiles (`cmd statusbar click-tile` did nothing because the tiles were not added to the panel); pinning a home-screen shortcut (needs a tap on the phone's confirmation). A detached `setsid` shell started over adb is killed when adbd stops, so a phone-side timer cannot bring adb back during such tests; someone has to press Home.
+
+Earlier the same day the phone dropped off adb while being unlocked. Logcat showed the USB mode as charging only (`sec_charging`) after the cable was reconnected, until it changed to file transfer (`mtp,adb`), and the companion's log had no debugging changes, so the companion did not cause it.
 
 ### USB link option
 
