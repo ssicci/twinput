@@ -65,6 +65,8 @@ internal static class Cli
                     "back" => await phone.KeyAsync("back", 1, display, false, ct),
                     "type" => await phone.TypeAsync(arg.Replace(" --submit", "").Replace(" --clear", "").Replace("--clear", ""),
                         arg.Contains("--submit"), null, display, false, ct, clear: arg.Contains("--clear")),
+                    // do <step> | <step> | ...: phone_do with these steps
+                    "do" => await phone.DoAsync(arg.Split('|', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), display, false, ct),
                     "del" => await phone.KeyAsync("delete", int.Parse(arg), display, false, ct),
                     "apps" => await phone.ListAppsAsync(arg.Length > 0 ? arg : null, ct),
                     "open" => await phone.OpenAppAsync(arg, display, false, ct),

@@ -29,6 +29,7 @@ public sealed partial class PhoneSession : IAsyncDisposable
     private readonly string? _serverPath;
     private readonly string? _uiDumpPath = Environment.GetEnvironmentVariable("TWINPUT_MCP_NO_HELPER") == "1" ? null : Adb.LocateTool("twinput-uidump.jar");
     private readonly KeepAwake? _keepAwake;
+    private readonly MainFrames _frames;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private ScrcpyChannel? _virtual, _mainText;
     private string? _virtualCaptureId;
@@ -49,6 +50,7 @@ public sealed partial class PhoneSession : IAsyncDisposable
         _adb = new Adb(Adb.Locate());
         _serverPath = Adb.LocateScrcpyServer();
         if (_serverPath != null) _keepAwake = new KeepAwake(_adb, _serverPath, Log);
+        _frames = new MainFrames(_adb, Log);
         WarmInput();
         Log($"adb: {_adb.AdbPath}; scrcpy-server: {_serverPath ?? "not found (AI display and typing unavailable)"}; config: {ConfigSource}");
     }
@@ -167,8 +169,28 @@ public sealed partial class PhoneSession : IAsyncDisposable
 
     // ---------------- looking ----------------
 
-    private async Task<Screenshot> CaptureAsync(Target t, bool screenOn, CancellationToken ct)
+    /// <summary>Keeps the main screen's frame stream running for this size (see <see cref="MainFrames"/>).</summary>
+    private void TouchFrames(Target t, PhoneState state, int w, int h)
     {
+        if (t.Virtual || state.Awake == false) return;
+        var (iw, ih) = Scaling.ImageSize(w, h, Scaling.ScaleFor(w, h, Config.ScreenshotMaxSide));
+        _frames.Touch(w, h, iw, ih);
+    }
+
+    private async Task<Screenshot> CaptureAsync(Target t, bool screenOn, int w, int h, CancellationToken ct)
+    {
+        // The main screen's latest streamed frame, once the screen has settled: no capture at all. A dark screen sends
+        // no frames, so its last frame would be from before it went off; screencap is used then.
+        if (!t.Virtual && screenOn)
+        {
+            var f = await _frames.SettledFrameAsync(w, h, Budget.Cap(TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(1.2)), ct).ConfigureAwait(false);
+            if (f != null)
+            {
+                double scale = Scaling.ScaleFor(w, h, Config.ScreenshotMaxSide);
+                var (iw, ih) = Scaling.ImageSize(w, h, scale);
+                return ScreenImage.FromRgb(f.Rgb, f.Width, f.Height, f.Stride, w, h, iw, ih, scale, Config.ScreenshotQuality);
+            }
+        }
         Screenshot? shot = null;
         for (int attempt = 0; attempt < 3; attempt++)
         {
@@ -305,11 +327,15 @@ public sealed partial class PhoneSession : IAsyncDisposable
         }
         string? pkg = state.TopPackage(t.DisplayId);
         var (w, h) = SizeOf(t, state);
+        TouchFrames(t, state, w, h);
 
         // The screenshot is taken at the same time as the element list: it is the fallback when the list times out
         // (measured: after a timed-out dump there was no time left to capture one), and costs no extra wait otherwise.
-        Task<Screenshot>? capture = Budget.Has(TimeSpan.FromMilliseconds(500) + Reserve)
-            ? CaptureAsync(t, state.Awake != false, ct)
+        // With the main screen's frame stream running, a picture costs nothing later, so none is taken in advance (a
+        // screencap running beside the element list slowed it down).
+        bool streamed = !t.Virtual && state.Awake != false && _frames.HasFrameFor(w, h);
+        Task<Screenshot>? capture = !streamed && Budget.Has(TimeSpan.FromMilliseconds(500) + Reserve)
+            ? CaptureAsync(t, state.Awake != false, w, h, ct)
             : null;
         List<UiNode> items = [];
         string? uiProblem = null;
@@ -318,6 +344,8 @@ public sealed partial class PhoneSession : IAsyncDisposable
 
         Screenshot? shot = null;
         bool wantImage = includeImage || (includeElements && uiProblem != null);
+        if (wantImage && streamed && capture == null && Budget.Has(TimeSpan.FromMilliseconds(200) + Reserve))
+            capture = CaptureAsync(t, true, w, h, ct);
         if (capture == null) { if (wantImage) notes.Add("screenshot skipped: not enough time left in this call"); }
         else if (wantImage)
         {
@@ -393,6 +421,7 @@ public sealed partial class PhoneSession : IAsyncDisposable
             string? woke = null;
             if (wake && !t.Virtual) (before, woke) = await WakeForMainAsync(before, ct).ConfigureAwait(false);
             var (w, h) = SizeOf(t, before);
+            TouchFrames(t, before, w, h); // started early, so the look after the action can use it
             var s = _screens.TryGetValue(t.Virtual, out var known) && (known.DeviceWidth, known.DeviceHeight) == (w, h)
                 ? known
                 : new ScreenState(w, h, Scaling.ScaleFor(w, h, Config.ScreenshotMaxSide), [], before.TopPackage(t.DisplayId));
@@ -714,6 +743,7 @@ public sealed partial class PhoneSession : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         if (_keepAwake != null) await _keepAwake.DisposeAsync().ConfigureAwait(false);
+        await _frames.DisposeAsync().ConfigureAwait(false);
         if (_virtual != null) await _virtual.DisposeAsync().ConfigureAwait(false);
         if (_mainText != null) await _mainText.DisposeAsync().ConfigureAwait(false);
     }

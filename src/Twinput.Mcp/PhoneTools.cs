@@ -176,6 +176,23 @@ public sealed class PhoneTools
         CancellationToken ct = default)
         => Run(() => _phone.TypeAsync(text, submit, index, display, include_image, ct, clear, mode, hangul_toggle), ct);
 
+    [McpServerTool(Name = "phone_do", Destructive = true, OpenWorld = true)]
+    [Description("Do several steps in one call, then wait until the screen stops changing and return the element list " +
+                 "once (no list between steps). Faster than one call per step when you already know the steps, e.g. " +
+                 "[\"tap id:search_plate\", \"type battery\", \"key enter\"]. Steps: \"tap <n>\" (element number from the " +
+                 "latest result), \"tap <x> <y>\" (screenshot pixels), \"tap text:<text>\" or \"tap id:<resource id>\" " +
+                 "(looked up on the screen as it is at that step, so use these after a step that changes the screen), " +
+                 "\"type <text>\" (pasted into the focused field), \"key <name>\" or just \"back\", \"home\", \"enter\", " +
+                 "\"scroll up|down|left|right\", \"wait <ms>\" (up to 2000). At most 12 steps. When a step fails, or the " +
+                 "5-second time runs out, the call stops there, says which step and which were not done, and shows the " +
+                 "screen as it is." + Confirm)]
+    public Task<CallToolResult> PhoneDo(
+        [Description("The steps, in order, e.g. [\"tap text:Search\", \"type battery\"].")] string[] steps,
+        [Description(DisplayParam)] string? display = null,
+        [Description(ImageParam)] bool include_image = false,
+        CancellationToken ct = default)
+        => Run(() => _phone.DoAsync(steps, display, include_image, ct), ct);
+
     [McpServerTool(Name = "phone_key_combo", Destructive = true, OpenWorld = true)]
     [Description("Press a key or key combination on a hardware keyboard (main screen), e.g. for a remote-desktop app " +
                  "(Parsec) or a PC-style app: \"ctrl+c\", \"ctrl+v\", \"ctrl+a\", \"ctrl+l\", \"shift+f10\", \"up\", " +

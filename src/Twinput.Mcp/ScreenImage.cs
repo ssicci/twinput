@@ -23,6 +23,45 @@ internal static class ScreenImage
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             g.DrawImage(src, 0, 0, iw, ih);
         }
+        return Encode(dst, w, h, scale, quality);
+    }
+
+    /// <summary>
+    /// A JPEG from a raw RGB888 frame (screenrecord's frame stream), scaled to exactly <paramref name="iw"/> x
+    /// <paramref name="ih"/> (the stream size is rounded to even numbers). Same result shape as <see cref="FromPng"/>.
+    /// </summary>
+    public static Screenshot FromRgb(byte[] rgb, int w, int h, int stride, int deviceWidth, int deviceHeight, int iw, int ih, double scale, int quality)
+    {
+        using var src = new Bitmap(w, h, PixelFormat.Format24bppRgb);
+        var data = src.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
+        try
+        {
+            var row = new byte[w * 3];
+            for (int y = 0; y < h; y++)
+            {
+                int o = y * stride;
+                for (int x = 0; x < w; x++)
+                {
+                    row[x * 3] = rgb[o + x * 3 + 2];     // GDI+ rows are B, G, R
+                    row[x * 3 + 1] = rgb[o + x * 3 + 1];
+                    row[x * 3 + 2] = rgb[o + x * 3];
+                }
+                Marshal.Copy(row, 0, data.Scan0 + y * data.Stride, row.Length);
+            }
+        }
+        finally { src.UnlockBits(data); }
+        using var dst = new Bitmap(iw, ih, PixelFormat.Format24bppRgb);
+        using (var g = Graphics.FromImage(dst))
+        {
+            g.InterpolationMode = (iw, ih) == (w, h) ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.DrawImage(src, 0, 0, iw, ih);
+        }
+        return Encode(dst, deviceWidth, deviceHeight, scale, quality);
+    }
+
+    private static Screenshot Encode(Bitmap dst, int w, int h, double scale, int quality)
+    {
         double black = BlackFraction(dst);
         byte[] fingerprint = Fingerprint(dst);
         var codec = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
@@ -30,7 +69,7 @@ internal static class ScreenImage
         p.Param[0] = new EncoderParameter(Encoder.Quality, (long)Math.Clamp(quality, 1, 100));
         using var ms = new MemoryStream();
         dst.Save(ms, codec, p);
-        return new Screenshot(ms.ToArray(), w, h, iw, ih, scale, black, fingerprint);
+        return new Screenshot(ms.ToArray(), w, h, dst.Width, dst.Height, scale, black, fingerprint);
     }
 
     public const int FingerprintSide = 32;

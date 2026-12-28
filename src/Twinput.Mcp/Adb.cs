@@ -125,6 +125,19 @@ internal sealed class Adb
         return p;
     }
 
+    /// <summary>
+    /// Starts a long-running adb command whose stdout is binary (the screen frame stream): read
+    /// <c>StandardOutput.BaseStream</c>. Error lines go to <paramref name="onError"/>.
+    /// </summary>
+    public async Task<Process> StartStreamAsync(IEnumerable<string> args, Action<string> onError, CancellationToken ct)
+    {
+        string serial = await SerialAsync(ct).ConfigureAwait(false);
+        var p = Process.Start(NewStartInfo(["-s", serial, .. args])) ?? throw new PhoneException("could not start adb");
+        p.ErrorDataReceived += (_, e) => { if (e.Data != null) onError(e.Data); };
+        p.BeginErrorReadLine();
+        return p;
+    }
+
     /// <summary>adb args… → exit code and stdout+stderr text.</summary>
     public async Task<(int Code, string Output)> RunRawAsync(IEnumerable<string> args, TimeSpan timeout, CancellationToken ct, string? step = null)
     {

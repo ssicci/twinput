@@ -58,6 +58,7 @@ public sealed class TimeLimitTests : IDisposable
         Environment.SetEnvironmentVariable("FAKE_LOCKED", null);
         Environment.SetEnvironmentVariable("FAKE_SECURE", null);
         Environment.SetEnvironmentVariable("TWINPUT_MCP_NO_WARMUP", "1");
+        Environment.SetEnvironmentVariable("TWINPUT_MCP_NO_FRAMES", "1"); // the fake phone has no screen stream
     }
 
     public void Dispose()
@@ -141,6 +142,43 @@ public sealed class TimeLimitTests : IDisposable
         Assert.DoesNotContain("input tap", log);
         Assert.DoesNotContain("input text", log);
         Assert.DoesNotContain("keyevent", log);
+    }
+
+    [Fact]
+    public async Task Do_runs_the_steps_in_one_call_and_says_what_was_done()
+    {
+        await using var phone = new PhoneSession();
+        var tools = new PhoneTools(phone);
+        var (r, took) = await Timed(() => tools.PhoneDo(["wait 100", "back", "key enter"], display: "main"));
+        Assert.True(took < TimeSpan.FromSeconds(5.5), $"took {took.TotalSeconds:F1} s");
+        Assert.NotEqual(true, r.IsError);
+        Assert.Contains("Done: 1. Waited 100 ms. 2. Pressed back. 3. Pressed enter.", Text(r));
+        string log = File.ReadAllText(Path.Combine(_dir, "shell.log"));
+        Assert.True(log.IndexOf("KEYCODE_BACK", StringComparison.Ordinal) < log.IndexOf("KEYCODE_ENTER", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Do_checks_every_step_before_running_any()
+    {
+        await using var phone = new PhoneSession();
+        var tools = new PhoneTools(phone);
+        var r = await tools.PhoneDo(["back", "launch rockets"], display: "main");
+        Assert.True(r.IsError);
+        Assert.Contains("Step 2 (\"launch rockets\")", Text(r));
+        Assert.False(File.Exists(Path.Combine(_dir, "shell.log")) && File.ReadAllText(Path.Combine(_dir, "shell.log")).Contains("KEYCODE_BACK"));
+    }
+
+    [Fact]
+    public async Task Do_stops_at_a_failing_step_and_names_the_ones_not_done()
+    {
+        // The fake phone has no element list, so finding text fails; the step after it must not run.
+        await using var phone = new PhoneSession();
+        var tools = new PhoneTools(phone);
+        var r = await tools.PhoneDo(["back", "tap text:Nowhere", "key enter"], display: "main");
+        Assert.Contains("Done: 1. Pressed back.", Text(r));
+        Assert.Contains("Stopped at step 2 (\"tap text:Nowhere\")", Text(r));
+        Assert.Contains("Steps 2-3 were not done.", Text(r));
+        Assert.DoesNotContain("KEYCODE_ENTER", File.ReadAllText(Path.Combine(_dir, "shell.log")));
     }
 
     [Fact]
